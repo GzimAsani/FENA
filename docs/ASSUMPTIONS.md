@@ -15,7 +15,7 @@ In a real team I would confirm the items marked **(PM)** with the Product Manage
 5. **Prices are copied onto the order lines when the order is created.** Later catalogue price changes do not affect existing orders. The VAT rate is copied too.
 6. **Stock is reserved when the order is created, not when it is paid.** This means a customer cannot pay for an item that someone else bought in the meantime. The reservation is released when the order expires.
 7. **`allowSellingWhenOutOfStock = true` allows `inStock` to go negative.** A negative number means units on backorder, the same model Shopify uses for "continue selling when out of stock". Otherwise an order fails if stock is insufficient, and the decrement is atomic so two buyers cannot both get the last item.
-8. **Quantity per line is a whole number from 1 to 99.** The upper limit is a sanity limit **(PM)**.
+8. **Quantity is a whole number from 1 to 99 per product.** The upper limit is a sanity limit **(PM)**. If the same product is sent twice in one cart, the lines are merged first. That keeps "Mug × 1 + Mug × 2" priced exactly like "Mug × 3", because VAT is rounded once instead of twice.
 9. **A refund does not put items back in stock automatically.** Restocking belongs to a returns process, which is out of scope **(PM)**.
 
 ## Pricing, VAT and coupons
@@ -25,19 +25,26 @@ In a real team I would confirm the items marked **(PM)** with the Product Manage
 12. **Discounts are applied before VAT.** This is the standard treatment for a discount given at the time of sale.
 13. **One coupon per order.** It must belong to the ordering customer, must not be `expired`, and must not be used or reserved by another order.
 14. **A coupon with a category discounts only the lines in that category. A coupon with `category: null` discounts the whole order.** A category coupon is rejected if the cart has no items in its category, so the customer is told instead of seeing a silent zero discount.
-15. **Coupons are single-use.** A coupon is reserved by the order when it is created, consumed when the order is paid, and released if the order expires. It is **not** given back after a refund **(PM)**. This adds a status field to the original coupon structure.
+15. **Coupon codes are case-insensitive** (`welcome10` = `WELCOME10`). A code the customer does not own is reported as "not found", which does not reveal that another customer has it.
+16. **Coupons are single-use.** A coupon is reserved by the order when it is created, consumed when the order is paid, and released if the order expires. It is **not** given back after a refund **(PM)**. This adds a status field to the original coupon structure.
 
 ## Payments and order lifecycle
 
-16. **Order and payment statuses are tracked separately:**
+17. **Order and payment statuses are tracked separately:**
     - Payment: `pending` → `paid` | `expired`; `paid` → `refund_pending` → `refunded`
     - Order: `awaiting_payment` → `confirmed` | `cancelled`; `confirmed` → `refunded`
-17. **A failed payment attempt does not end the order.** The customer can retry until the order expires. Every attempt is recorded.
-18. **Expiry: an order still unpaid 10 minutes after creation becomes `expired`.** A background worker enforces this, so no browser needs to be open. The payment endpoint also checks the deadline itself, so a delayed worker can never let a late payment through. The 10 minutes is configurable so the demo can use a shorter time.
-19. **If a payment succeeds at the provider after the order has expired, it is refunded automatically.** The money is never kept for goods we no longer reserve.
-20. **"Completed order" means "paid"**, because there is no fulfilment module. `completedOrdersCount` goes up on payment and `abandonedOrdersCount` goes up on expiry. Refunds do not reduce either counter **(PM)**.
-21. **Refunds are full refunds only, are available for paid orders only, and are processed asynchronously** (`refund_pending` → `refunded`). There is no time limit on requesting one **(PM)**.
+18. **A failed payment attempt does not end the order.** The customer can retry until the order expires. Every attempt is recorded.
+19. **Expiry: an order still unpaid 10 minutes after creation becomes `expired`.** A background worker enforces this, so no browser needs to be open. The payment endpoint also checks the deadline itself, so a delayed worker can never let a late payment through. The 10 minutes is configurable so the demo can use a shorter time.
+20. **If a payment succeeds at the provider after the order has expired, it is refunded automatically.** The money is never kept for goods we no longer reserve.
+21. **"Completed order" means "paid"**, because there is no fulfilment module. `completedOrdersCount` goes up on payment and `abandonedOrdersCount` goes up on expiry. Refunds do not reduce either counter **(PM)**.
+22. **Refunds are full refunds only, are available for paid orders only, and are processed asynchronously** (`refund_pending` → `refunded`). There is no time limit on requesting one **(PM)**.
 
 ## Notifications
 
-22. **The confirmation email is sent after payment, asynchronously, with retries.** A delivery failure never changes the payment or order status. After the final retry fails, the notification is marked `failed` and stays visible for manual follow-up.
+23. **The confirmation email is sent after payment, asynchronously, with retries.** A delivery failure never changes the payment or order status. After the final retry fails, the notification is marked `failed` and stays visible for manual follow-up.
+
+## API conventions
+
+- **Errors** always have the shape `{ "error": { "code", "message", "details?" } }`. Clients should rely on `code` (e.g. `COUPON_EXPIRED`), never on the message text.
+- **400** means the request is malformed (it fails schema validation). **422** means it is valid but breaks a business rule (unknown customer in a quote, insufficient stock, expired coupon). **404** means the requested resource does not exist. **409** means the resource's current state forbids the action (used later for payments and refunds).
+- **A quote has no side effects.** Stock and coupons are only reserved when an order is created, so a quote can be out of date a moment later. Order creation re-checks everything inside its transaction.

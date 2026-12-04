@@ -35,4 +35,22 @@ It also mapped the job description's must-haves (idempotency, retries, signed re
 
 **Known and accepted:** `npm audit` reports a ReDoS advisory in a transitive dependency of the Prisma **CLI**. The CLI is a development and migration tool and is not part of the runtime, so I accept it and track it until Prisma ships a fix.
 
+## 4. An AI instruction that was wrong for the installed version
+
+**Context:** I asked for a step-by-step Prisma migration walkthrough so I could practise on a throwaway model.
+
+**What went wrong:** The steps said `prisma migrate dev` also regenerates the TypeScript client. That was true in Prisma 6 but not in Prisma 7. The migration created the table, but `prisma.productReview` was `undefined` at runtime (`Cannot read properties of undefined (reading 'create')`).
+
+**How it was found and fixed:** I reported the error. The AI then checked the generated client folder, saw from the file timestamps that it was from the previous day, and ran `prisma generate`. To stop this recurring, `npm run db:migrate` now runs `prisma migrate dev && prisma generate`.
+
+**Takeaway:** AI knowledge lags behind library releases. Version-specific behaviour gets verified against the installed version.
+
+## 5. Checking that the tests can actually fail
+
+**Context:** The first run of the catalogue and quote tests passed 47 out of 47.
+
+**What I did:** A suite that passes on its first run proves little unless it can fail. So I asked for a quick mutation check: temporarily change Irish VAT from 23% to 21%. Five tests failed, across both the unit and integration suites, each pointing at the VAT rule. Then the value was restored.
+
+**A guard-rail moment:** The AI's first attempt restored the file with `git checkout <file>`. That command would also have discarded other uncommitted changes in the same file. The Claude Code permission system blocked it, and the change was undone by editing the value back instead.
+
 <!-- Add more entries as we go: implementation, review, bugs found in generated code. -->
