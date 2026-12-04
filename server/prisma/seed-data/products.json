@@ -1,0 +1,92 @@
+[
+  {
+    "id": "prd_001",
+    "name": "Oak Dining Table",
+    "shortDescription": "Solid oak table that seats six.",
+    "inStock": 5,
+    "allowSellingWhenOutOfStock": false,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 49900, "eurMinor": 57900 }
+  },
+  {
+    "id": "prd_002",
+    "name": "Ergonomic Office Chair",
+    "shortDescription": "Adjustable lumbar support, made to order.",
+    "inStock": 0,
+    "allowSellingWhenOutOfStock": true,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 18999, "eurMinor": 21999 }
+  },
+  {
+    "id": "prd_003",
+    "name": "Walnut Bookshelf",
+    "shortDescription": "Five shelves, last one in stock.",
+    "inStock": 1,
+    "allowSellingWhenOutOfStock": false,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 12950, "eurMinor": 14950 }
+  },
+  {
+    "id": "prd_004",
+    "name": "Wireless Headphones",
+    "shortDescription": "Noise cancelling, 30-hour battery.",
+    "inStock": 25,
+    "allowSellingWhenOutOfStock": false,
+    "category": "electronics",
+    "priceList": { "gbpMinor": 7999, "eurMinor": 9299 }
+  },
+  {
+    "id": "prd_005",
+    "name": "27\" 4K Monitor",
+    "shortDescription": "IPS panel, USB-C power delivery.",
+    "inStock": 0,
+    "allowSellingWhenOutOfStock": false,
+    "category": "electronics",
+    "priceList": { "gbpMinor": 32900, "eurMinor": 37900 }
+  },
+  {
+    "id": "prd_006",
+    "name": "USB-C Hub",
+    "shortDescription": "7-in-1 hub. Sold in the UK store only.",
+    "inStock": 100,
+    "allowSellingWhenOutOfStock": false,
+    "category": "electronics",
+    "priceList": { "gbpMinor": 2499 }
+  },
+  {
+    "id": "prd_007",
+    "name": "Smart Speaker",
+    "shortDescription": "Voice assistant speaker. Sold in the EUR store only.",
+    "inStock": 10,
+    "allowSellingWhenOutOfStock": false,
+    "category": "electronics",
+    "priceList": { "eurMinor": 5999 }
+  },
+  {
+    "id": "prd_008",
+    "name": "Ceramic Mug",
+    "shortDescription": "Hand-glazed, 350 ml. No category.",
+    "inStock": 50,
+    "allowSellingWhenOutOfStock": false,
+    "category": null,
+    "priceList": { "gbpMinor": 1299, "eurMinor": 1499 }
+  },
+  {
+    "id": "prd_009",
+    "name": "Scented Candle",
+    "shortDescription": "Odd price to exercise VAT rounding.",
+    "inStock": 40,
+    "allowSellingWhenOutOfStock": false,
+    "category": null,
+    "priceList": { "gbpMinor": 333, "eurMinor": 387 }
+  },
+  {
+    "id": "prd_010",
+    "name": "Standing Desk",
+    "shortDescription": "Electric height adjustment, backorders allowed.",
+    "inStock": 2,
+    "allowSellingWhenOutOfStock": true,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 39900, "eurMinor": 45900 }
+  }
+]

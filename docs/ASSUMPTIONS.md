@@ -1,0 +1,43 @@
+# Business assumptions
+
+The brief leaves some rules open on purpose. These are the decisions I made, each with a short reason.
+In a real team I would confirm the items marked **(PM)** with the Product Manager before release.
+
+## Customers and identity
+
+1. **Email identifies the customer. It is not authentication.** The email is trimmed and lower-cased before the lookup. Authentication is out of scope in the brief. Known risk: anyone who knows an email can see that customer's orders. In production the customer would come from the existing auth session, not from a typed email.
+2. **Currency comes from `orderCurrency` and VAT from `deliveryCountry`, independently.** An IE customer paying in GBP is valid: they are charged GBP prices plus Irish VAT. The server always reads both from the customer record and never trusts the browser.
+3. **Only GB and IE are supported.** An order for a customer with any other delivery country is rejected.
+
+## Products, prices and stock
+
+4. **A product without a price in the customer's currency cannot be ordered.** The catalogue shows it as "not available in your currency" and the API rejects it.
+5. **Prices are copied onto the order lines when the order is created.** Later catalogue price changes do not affect existing orders. The VAT rate is copied too.
+6. **Stock is reserved when the order is created, not when it is paid.** This means a customer cannot pay for an item that someone else bought in the meantime. The reservation is released when the order expires.
+7. **`allowSellingWhenOutOfStock = true` allows `inStock` to go negative.** A negative number means units on backorder, the same model Shopify uses for "continue selling when out of stock". Otherwise an order fails if stock is insufficient, and the decrement is atomic so two buyers cannot both get the last item.
+8. **Quantity per line is a whole number from 1 to 99.** The upper limit is a sanity limit **(PM)**.
+9. **A refund does not put items back in stock automatically.** Restocking belongs to a returns process, which is out of scope **(PM)**.
+
+## Pricing, VAT and coupons
+
+10. **Standard VAT rates: GB 20%, IE 23%.** They are stored as configuration in basis points (2000 and 2300), not hard-coded in the calculation.
+11. **All money is integer minor units, calculated per line:** `net = unit × qty` → `discount = round(net × pct)` → `taxable = net − discount` → `vat = round(taxable × rate)` → `total = taxable + vat`. Order totals are sums of the line values. Rounding is half-up at line level **(PM / finance)**.
+12. **Discounts are applied before VAT.** This is the standard treatment for a discount given at the time of sale.
+13. **One coupon per order.** It must belong to the ordering customer, must not be `expired`, and must not be used or reserved by another order.
+14. **A coupon with a category discounts only the lines in that category. A coupon with `category: null` discounts the whole order.** A category coupon is rejected if the cart has no items in its category, so the customer is told instead of seeing a silent zero discount.
+15. **Coupons are single-use.** A coupon is reserved by the order when it is created, consumed when the order is paid, and released if the order expires. It is **not** given back after a refund **(PM)**. This adds a status field to the original coupon structure.
+
+## Payments and order lifecycle
+
+16. **Order and payment statuses are tracked separately:**
+    - Payment: `pending` → `paid` | `expired`; `paid` → `refund_pending` → `refunded`
+    - Order: `awaiting_payment` → `confirmed` | `cancelled`; `confirmed` → `refunded`
+17. **A failed payment attempt does not end the order.** The customer can retry until the order expires. Every attempt is recorded.
+18. **Expiry: an order still unpaid 10 minutes after creation becomes `expired`.** A background worker enforces this, so no browser needs to be open. The payment endpoint also checks the deadline itself, so a delayed worker can never let a late payment through. The 10 minutes is configurable so the demo can use a shorter time.
+19. **If a payment succeeds at the provider after the order has expired, it is refunded automatically.** The money is never kept for goods we no longer reserve.
+20. **"Completed order" means "paid"**, because there is no fulfilment module. `completedOrdersCount` goes up on payment and `abandonedOrdersCount` goes up on expiry. Refunds do not reduce either counter **(PM)**.
+21. **Refunds are full refunds only, are available for paid orders only, and are processed asynchronously** (`refund_pending` → `refunded`). There is no time limit on requesting one **(PM)**.
+
+## Notifications
+
+22. **The confirmation email is sent after payment, asynchronously, with retries.** A delivery failure never changes the payment or order status. After the final retry fails, the notification is marked `failed` and stays visible for manual follow-up.

@@ -1,0 +1,83 @@
+# Working plan (internal)
+
+Deadline: Fri 11 Dec 2026. Target: submit Thu 10 Dec.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| API | Fastify + zod (type provider) + @fastify/swagger |
+| DB | PostgreSQL 16 + Prisma (raw SQL only for the outbox relay) |
+| Jobs | BullMQ + Redis, transactional outbox in Postgres, Bull Board |
+| Frontend | Vite + React + TypeScript + TanStack Query + React Router + Mantine |
+| Email | nodemailer → Mailpit (local inbox UI) |
+| Tests | Vitest, `app.inject()`, Testcontainers (Postgres + Redis) |
+| Local / CI | docker compose (postgres, redis, mailpit) / GitHub Actions |
+
+## Repository layout (npm workspaces)
+
+```
+server/   Fastify API + worker (two entrypoints, shared modules), Prisma schema + seed
+web/      Vite React app
+shared/   zod schemas / types for the API contract (used by server and web)
+docs/     assumptions, architecture, decisions, AI log
+```
+
+## Processes
+
+- **api**: stateless HTTP, scales horizontally. Writes business data and outbox rows in one transaction.
+- **worker**: relay (outbox → BullMQ), email sender, expiry sweeper (BullMQ job scheduler), refund processor, mock payment provider.
+- **postgres**: source of truth. **redis**: BullMQ queues only (no business data).
+
+## API sketch
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | /customers/identify | `{email}` → name, currency, country, VAT rate, usable coupons |
+| GET | /products?currency= | catalogue with price for that currency (or unavailable) |
+| POST | /orders/quote | price a cart (no side effects), the only place pricing runs = same function as create |
+| POST | /orders | `Idempotency-Key` required. Reserves stock + coupon, sets `expiresAt` |
+| GET | /orders?email= | customer's orders |
+| GET | /orders/:id | details, statuses, payment attempts, notifications, timeline |
+| POST | /orders/:id/payments | `Idempotency-Key`. `{simulate: "success" \| "failure"}` → attempt `processing` |
+| POST | /webhooks/payment-provider | HMAC-signed by mock provider, dedup by eventId |
+| POST | /orders/:id/refund | `Idempotency-Key`. paid → refund_pending |
+| GET | /health, /ready | liveness / readiness |
+| GET | /docs, /admin/queues | Swagger UI, Bull Board |
+
+## Key flows
+
+- **Create order** (one tx): find customer → price lines → conditional stock decrement per line (sorted by productId to avoid deadlocks) → conditional coupon reserve → insert order + lines → store idempotency response.
+- **Pay**: create PaymentAttempt(processing) → job `provider.charge` → mock provider waits ~1–2 s → sends signed webhook → API verifies signature + timestamp, dedups on eventId → tx: conditional `pending → paid` (and `expiresAt > now`), coupon used, completedOrders++, outbox `order.paid`. If the order already expired → outbox `refund.auto`.
+- **Expiry** (scheduler every 30 s): batch conditional `pending → expired`, release stock + coupon, abandonedOrders++, timeline event.
+- **Outbox relay**: `SELECT … FOR UPDATE SKIP LOCKED LIMIT n` → `queue.add(..., { jobId: event.id })` → mark published. Duplicate relays are absorbed by the jobId.
+- **Email**: job → render → send. Retries with exponential backoff (attempts ≈ 8), then `failed`. `EMAIL_FAILURE_RATE` env var to demo retries.
+- **Refund**: tx `paid → refund_pending` + outbox `refund.requested` → worker → `refunded`.
+
+## Tests that matter most
+
+1. Pricing unit tests: GB vs IE VAT, currency mismatch, category vs whole-order coupon, rounding, missing price.
+2. Two concurrent orders for the last item → exactly one succeeds.
+3. The same coupon in two concurrent orders → exactly one succeeds.
+4. Payment vs expiry race → never both; late success → auto refund.
+5. Idempotency: same key returns the same response, same key with a different body → 422.
+6. Webhook: bad signature → 401, replayed event → processed once.
+7. Email provider failing → order stays paid, retries, eventually sent.
+8. Outbox relay crash between enqueue and mark → email sent once.
+
+## Schedule (~30 h)
+
+| Day | Work |
+|---|---|
+| Thu 3 | Docs (assumptions, plan, AI log), scaffold, docker compose, Prisma schema, seed with edge cases |
+| Fri 4 | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency |
+| Sat 5 | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler |
+| Sun 6 | Refunds, integration and race tests, GitHub Actions |
+| Mon 7 | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline |
+| Tue 8 | Responsive polish, demo mode, optional Playwright happy path |
+| Wed 9 | README, architecture diagram, decisions, production readiness, AI section |
+| Thu 10 | Fresh-clone run-through, final review, submit |
+
+## Open items
+
+- Seed data: asked the recruiter. Until it arrives, use our own edge-case seed.

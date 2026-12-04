@@ -1,0 +1,267 @@
+// Orders module schema.
+// Customers, coupons and products mirror the existing structures from the brief. Changes to them:
+//   - coupons are normalised into their own table and gain a `status` (single-use, see docs/ASSUMPTIONS.md #15)
+//   - PriceList is flattened into two nullable columns
+// Money is always integer minor units. Percentages and VAT rates are integers (VAT in basis points).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Currency {
+  GBP
+  EUR
+}
+
+enum Country {
+  GB
+  IE
+}
+
+enum ProductCategory {
+  furniture
+  electronics
+}
+
+enum CouponStatus {
+  available
+  reserved // held by an unpaid order
+  used // consumed by a paid order
+}
+
+enum OrderStatus {
+  awaiting_payment
+  confirmed
+  cancelled
+  refunded
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  expired
+  refund_pending
+  refunded
+}
+
+enum PaymentAttemptStatus {
+  processing
+  succeeded
+  failed
+}
+
+enum RefundStatus {
+  pending
+  succeeded
+  failed
+}
+
+enum NotificationStatus {
+  pending
+  sent
+  failed
+}
+
+// ---------------------------------------------------------------- existing data
+
+model Customer {
+  id                   String           @id
+  name                 String
+  email                String           @unique // stored lower-cased
+  deliveryCountry      Country
+  orderCurrency        Currency
+  completedOrdersCount Int              @default(0)
+  abandonedOrdersCount Int              @default(0)
+  discountCoupons      DiscountCoupon[]
+  orders               Order[]
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+}
+
+model DiscountCoupon {
+  id                 String           @id @default(uuid())
+  customerId         String
+  customer           Customer         @relation(fields: [customerId], references: [id])
+  code               String
+  expired            Boolean
+  discountPercentage Int
+  category           ProductCategory?
+  status             CouponStatus     @default(available)
+  orders             Order[]
+
+  @@unique([customerId, code])
+}
+
+model Product {
+  id                         String           @id
+  name                       String
+  shortDescription           String
+  inStock                    Int // may go negative = units on backorder (only if allowSellingWhenOutOfStock)
+  allowSellingWhenOutOfStock Boolean
+  category                   ProductCategory?
+  priceGbpMinor              Int? // excl. VAT; null = not sold in GBP
+  priceEurMinor              Int? // excl. VAT; null = not sold in EUR
+  orderLines                 OrderLine[]
+  createdAt                  DateTime         @default(now())
+  updatedAt                  DateTime         @updatedAt
+}
+
+// ---------------------------------------------------------------- orders module
+
+model Order {
+  id                       String           @id @default(uuid())
+  number                   Int              @unique @default(autoincrement()) // human-friendly reference
+  customerId               String
+  customer                 Customer         @relation(fields: [customerId], references: [id])
+  customerEmail            String // snapshot for the confirmation email
+  status                   OrderStatus      @default(awaiting_payment)
+  paymentStatus            PaymentStatus    @default(pending)
+
+  // Snapshots taken at creation: later changes to customer, coupon or VAT config do not alter the order.
+  currency                 Currency
+  deliveryCountry          Country
+  vatRateBps               Int
+  couponId                 String?
+  coupon                   DiscountCoupon?  @relation(fields: [couponId], references: [id])
+  couponCode               String?
+  couponPercentage         Int?
+  couponCategory           ProductCategory?
+
+  subtotalMinor            Int // sum of line net amounts, before discount
+  discountMinor            Int
+  vatMinor                 Int
+  totalMinor               Int
+
+  expiresAt                DateTime
+  paidAt                   DateTime?
+  expiredAt                DateTime?
+  refundRequestedAt        DateTime?
+  refundedAt               DateTime?
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+
+  lines                    OrderLine[]
+  paymentAttempts          PaymentAttempt[]
+  refund                   Refund?
+  notifications            Notification[]
+  events                   OrderEvent[]
+
+  @@index([paymentStatus, expiresAt]) // expiry sweeper
+  @@index([customerId, createdAt])
+}
+
+model OrderLine {
+  id                  String           @id @default(uuid())
+  orderId             String
+  order               Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId           String
+  product             Product          @relation(fields: [productId], references: [id])
+  productName         String
+  productCategory     ProductCategory?
+  unitPriceMinor      Int
+  quantity            Int
+  backorderedQuantity Int              @default(0)
+  netMinor            Int
+  discountMinor       Int
+  vatMinor            Int
+  totalMinor          Int
+
+  @@index([orderId])
+}
+
+model PaymentAttempt {
+  id                String               @id @default(uuid())
+  orderId           String
+  order             Order                @relation(fields: [orderId], references: [id])
+  status            PaymentAttemptStatus @default(processing)
+  simulatedOutcome  String // "success" | "failure": what the mock provider should do
+  amountMinor       Int
+  currency          Currency
+  failureReason     String?
+  createdAt         DateTime             @default(now())
+  completedAt       DateTime?
+
+  @@index([orderId])
+}
+
+model Refund {
+  id          String       @id @default(uuid())
+  orderId     String       @unique // full refunds only: at most one per order
+  order       Order        @relation(fields: [orderId], references: [id])
+  amountMinor Int
+  currency    Currency
+  reason      String // "customer_request" | "late_payment_after_expiry"
+  status      RefundStatus @default(pending)
+  createdAt   DateTime     @default(now())
+  completedAt DateTime?
+}
+
+model Notification {
+  id        String             @id @default(uuid())
+  orderId   String
+  order     Order              @relation(fields: [orderId], references: [id])
+  type      String // "order_confirmation"
+  recipient String
+  status    NotificationStatus @default(pending)
+  attempts  Int                @default(0)
+  lastError String?
+  sentAt    DateTime?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@unique([orderId, type]) // one confirmation per order, even if the event is delivered twice
+}
+
+// Human-readable audit trail shown as the order timeline.
+model OrderEvent {
+  id        String   @id @default(uuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      String
+  message   String
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+// ---------------------------------------------------------------- reliability plumbing
+
+// Transactional outbox: written in the same transaction as the business change,
+// then relayed to BullMQ by the worker. Closes the Postgres/Redis dual-write gap.
+model OutboxEvent {
+  id          String    @id @default(uuid())
+  type        String // e.g. "order.paid", "refund.requested"
+  aggregateId String
+  payload     Json
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+  attempts    Int       @default(0)
+  lastError   String?
+
+  @@index([publishedAt, createdAt])
+}
+
+// Idempotency-Key storage for POST endpoints that create money-related side effects.
+model IdempotencyKey {
+  key            String
+  scope          String // e.g. "POST /orders"
+  requestHash    String
+  responseStatus Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+
+  @@id([scope, key])
+}
+
+// Inbox for provider webhooks: an event id is processed at most once.
+model ProcessedWebhookEvent {
+  eventId     String   @id
+  type        String
+  processedAt DateTime @default(now())
+}

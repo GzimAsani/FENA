@@ -1,0 +1,38 @@
+# AI-assisted development log
+
+Tool: Claude Code (Claude Opus) in VS Code. A few representative interactions, not the full history.
+
+## 1. Requirements analysis (day 1)
+
+**Prompt (summary):** I pasted the assessment PDF and the job description: *"Analyse it first and let's brainstorm. What is the plan? How long should it take?"*
+
+**What AI added:** It went through the data structures for implied rules I hadn't listed yet:
+- `priceList` currencies are optional, so some products can't be sold in some currencies.
+- `orderCurrency` and `deliveryCountry` are independent fields, so price and VAT have to be looked up separately.
+- Coupons have an `expired` flag but no `used` flag, which leaves single-use undefined.
+- The order counters have to be maintained by the orders module.
+
+It also mapped the job description's must-haves (idempotency, retries, signed requests) to concrete features.
+
+**My decisions:** I accepted the rules analysis and turned it into [ASSUMPTIONS.md](ASSUMPTIONS.md). I turned the estimate into a day-by-day schedule ([PLAN.md](PLAN.md)), and I chose to email the recruiter about the missing seed data only. All business ambiguities are documented as assumptions rather than sent as questions.
+
+## 2. Technology research and correcting the AI
+
+**Prompt (summary):** *"Give me pros and cons for each option, assuming I have zero experience with either."* (Express vs Fastify, Prisma vs Drizzle, pg-boss vs BullMQ, Vite vs Next.js, Mantine vs MUI vs SCSS.)
+
+**Caught and corrected:** The first comparison said Prisma was weak at the atomic conditional updates this module relies on. In a follow-up comparison the claim was corrected as overstated, and I checked it against the Prisma docs. `updateMany({ where: { id, status: 'pending' } })` compiles to a single conditional `UPDATE` and returns a row count, which is all the state transitions need. Only `FOR UPDATE SKIP LOCKED` (the outbox relay) needs raw SQL.
+
+**Where I overruled the recommendation:** The AI recommended pg-boss, a Postgres-backed queue, because a job can be enqueued in the same transaction as the business change. I chose **BullMQ + Redis** instead: it is the more widely used tool and it gives operational visibility (Bull Board). I accepted the cost of a transactional outbox table to close the Redis/Postgres dual-write gap.
+
+## 3. Scaffolding: checking versions instead of trusting defaults
+
+**Prompt (summary):** *"Scaffold the monorepo: Fastify, Prisma, BullMQ, Vite/React/Mantine."*
+
+**What the check found:** Before installing, the AI queried the npm registry for current versions and their compatibility instead of relying on what it remembered. Three things it would have got wrong otherwise:
+- The `latest` tag of `typescript` is 7.0, the new Go-based compiler. `typescript-eslint` only supports `<6.1`, so I pinned **TypeScript 6.0**.
+- The `latest` tag of the `prisma` CLI points to an **8.0 release candidate**, while `@prisma/client` is on 7.10.1. Both are pinned to the stable **7.10.1**.
+- `prisma init` writes AI-agent skill folders into the repository. I tried it in a scratch folder first and wrote the Prisma files by hand instead.
+
+**Known and accepted:** `npm audit` reports a ReDoS advisory in a transitive dependency of the Prisma **CLI**. The CLI is a development and migration tool and is not part of the runtime, so I accept it and track it until Prisma ships a fix.
+
+<!-- Add more entries as we go: implementation, review, bugs found in generated code. -->
