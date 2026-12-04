@@ -53,4 +53,12 @@ It also mapped the job description's must-haves (idempotency, retries, signed re
 
 **A guard-rail moment:** The AI's first attempt restored the file with `git checkout <file>`. That command would also have discarded other uncommitted changes in the same file. The Claude Code permission system blocked it, and the change was undone by editing the value back instead.
 
+## 6. Proving the overselling protection works
+
+**Context:** Order creation reserves stock with a conditional update: `UPDATE … SET inStock = inStock - qty WHERE id = ? AND inStock >= qty`. A race test fires 5 parallel orders for the last item in stock and expects exactly one success.
+
+**Verification:** I wanted proof that the test really depends on that condition. So I temporarily removed `inStock >= qty`. The test failed with `[201, 201, 422, 422, 422]`: two customers bought the last bookshelf, because both requests had read "1 in stock" before either one wrote. With the condition restored, Postgres re-checks it after waiting for the other transaction's row lock, and only one order succeeds.
+
+**Also investigated rather than ignored:** A `pg` deprecation warning appeared during the parallel tests. Tracing it with `--trace-deprecation` showed it comes from inside `@prisma/adapter-pg`, not from our code. It is recorded as an open item.
+
 <!-- Add more entries as we go: implementation, review, bugs found in generated code. -->

@@ -3,10 +3,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { App } from '../src/app.js';
 import { prisma } from '../src/db.js';
-import { createTestApp, postJson } from './helpers.js';
+import { createTestApp, errorCode, postJson, resetData } from './helpers.js';
 
 let app: App;
 beforeAll(async () => {
+  await resetData(); // independent of which test file ran before
   app = await createTestApp();
 });
 afterAll(async () => {
@@ -15,8 +16,6 @@ afterAll(async () => {
 });
 
 const quote = (body: unknown) => postJson(app, '/orders/quote', body);
-const errorCode = (res: { json: () => unknown }) =>
-  (res.json() as { error: { code: string } }).error.code;
 
 describe('POST /customers/identify', () => {
   it('finds a customer regardless of email case and surrounding spaces', async () => {

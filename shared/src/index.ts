@@ -147,3 +147,68 @@ export const QuoteResponse = z.object({
   totalMinor: z.number().int().describe('Amount payable'),
 });
 export type QuoteResponse = z.infer<typeof QuoteResponse>;
+
+// ------------------------------------------------------------------ orders
+
+/** Creating an order takes exactly what a quote takes. */
+export const CreateOrderRequest = QuoteRequest;
+export type CreateOrderRequest = z.infer<typeof CreateOrderRequest>;
+
+/** Client-generated unique key per checkout attempt; retries reuse it (see docs/ASSUMPTIONS.md). */
+export const IdempotencyHeaders = z.looseObject({
+  'idempotency-key': z
+    .string()
+    .min(8)
+    .max(128)
+    .describe('Unique per checkout attempt (e.g. a UUID). Retries must reuse the same key.'),
+});
+
+export const OrderIdParams = z.object({ orderId: z.uuid() });
+export const CustomerIdParams = z.object({ customerId: z.string().min(1) });
+
+export const OrderEvent = z.object({
+  type: z.string(),
+  message: z.string(),
+  createdAt: z.iso.datetime(),
+});
+export type OrderEvent = z.infer<typeof OrderEvent>;
+
+export const Order = z.object({
+  id: z.uuid(),
+  number: z.number().int().describe('Human-friendly order number'),
+  status: OrderStatus,
+  paymentStatus: PaymentStatus,
+  customer: z.object({ id: z.string(), name: z.string(), email: z.string() }),
+  currency: Currency,
+  deliveryCountry: Country,
+  vatRateBps: z.number().int(),
+  coupon: AppliedCoupon.nullable(),
+  lines: z.array(PricedLine),
+  subtotalMinor: z.number().int(),
+  discountMinor: z.number().int(),
+  vatMinor: z.number().int(),
+  totalMinor: z.number().int(),
+  expiresAt: z.iso.datetime().describe('Unpaid orders expire at this time'),
+  paidAt: z.iso.datetime().nullable(),
+  expiredAt: z.iso.datetime().nullable(),
+  refundRequestedAt: z.iso.datetime().nullable(),
+  refundedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  events: z.array(OrderEvent).describe('Timeline, oldest first'),
+});
+export type Order = z.infer<typeof Order>;
+
+export const OrderSummary = Order.pick({
+  id: true,
+  number: true,
+  status: true,
+  paymentStatus: true,
+  currency: true,
+  totalMinor: true,
+  expiresAt: true,
+  createdAt: true,
+}).extend({ itemCount: z.number().int() });
+export type OrderSummary = z.infer<typeof OrderSummary>;
+
+export const OrderListResponse = z.object({ orders: z.array(OrderSummary) });
+export type OrderListResponse = z.infer<typeof OrderListResponse>;
