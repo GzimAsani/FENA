@@ -1,78 +1,125 @@
-# AI-assisted development log
+# AI-assisted development
 
-Tool: Claude Code (Claude Opus) in VS Code. A few representative interactions, not the full history.
+**Tool:** Claude Code (Claude Opus) in VS Code, used throughout: requirements analysis, research, implementation, tests and review.
+**Principle:** AI output is a proposal. I treat it like a junior colleague's pull request: I read the diff, ask for explanations until I could defend every line myself, and only then commit it.
 
-## 1. Requirements analysis (day 1)
+## How I work with AI
 
-**Prompt (summary):** I pasted the assessment PDF and the job description: *"Analyse it first and let's brainstorm. What is the plan? How long should it take?"*
+**Three roles**
 
-**What AI added:** It went through the data structures for implied rules I hadn't listed yet:
-- `priceList` currencies are optional, so some products can't be sold in some currencies.
-- `orderCurrency` and `deliveryCountry` are independent fields, so price and VAT have to be looked up separately.
-- Coupons have an `expired` flag but no `used` flag, which leaves single-use undefined.
-- The order counters have to be maintained by the orders module.
+| Role                | What I use it for                                                    | Example                                                                                                        |
+| ------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Researcher          | Find gaps in the requirements, compare options, read library sources | [1](#1-requirements-analysis-before-any-code), [2](#2-choosing-the-stack-steering-correcting-and-overruling)   |
+| Implementer         | Focused, reviewable changes, one feature branch at a time            | [4](#4-concurrency-selling-the-last-item-exactly-once), [5](#5-outbox-relay-a-production-hang-found-by-a-test) |
+| Reviewer and tester | Failure scenarios, race tests, and proving tests can fail            | [6](#6-proving-the-tests-can-fail-mutation-checks)                                                             |
 
-It also mapped the job description's must-haves (idempotency, retries, signed requests) to concrete features.
+**Working rules I set for the AI.** These are real prompts from the sessions, lightly edited for typos:
 
-**My decisions:** I accepted the rules analysis and turned it into [ASSUMPTIONS.md](ASSUMPTIONS.md). I turned the estimate into a day-by-day schedule ([PLAN.md](PLAN.md)), and I chose to email the recruiter about the missing seed data only. All business ambiguities are documented as assumptions rather than sent as questions.
+| Rule                                   | My instruction                                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Analyse before building                | _"Analyse it first and let's brainstorm. What is the plan?"_                                          |
+| I own every commit                     | _"Uncommit them so I can see the changes and then see your explanations. I will do commits myself!"_  |
+| Every change is explained file by file | _"For each file that you change, give me a summary of what changed and why. This is for every time."_ |
+| I must be able to defend it            | _"Explain to me what happened in this MR, including code, so I can basically tell if asked."_         |
+| Plain explanations                     | _"Use simpler examples when explaining."_                                                             |
+| Decide on merit, not habit             | _"Imagine I have zero experience with either: which one would be better to learn and explain?"_       |
 
-## 2. Technology research and correcting the AI
+**Verification habits:** each change passes formatting, lint, type-check and the full test suite (real Postgres and Redis) before I review it. Library behaviour is checked against the _installed_ version, not the AI's memory. New race and failure tests get a **mutation check**: the protection is removed on purpose to confirm the test catches it ([6](#6-proving-the-tests-can-fail-mutation-checks)).
 
-**Prompt (summary):** *"Give me pros and cons for each option, assuming I have zero experience with either."* (Express vs Fastify, Prisma vs Drizzle, pg-boss vs BullMQ, Vite vs Next.js, Mantine vs MUI vs SCSS.)
+## Where the AI was wrong, and how it was caught
 
-**Caught and corrected:** The first comparison said Prisma was weak at the atomic conditional updates this module relies on. In a follow-up comparison the claim was corrected as overstated, and I checked it against the Prisma docs. `updateMany({ where: { id, status: 'pending' } })` compiles to a single conditional `UPDATE` and returns a row count, which is all the state transitions need. Only `FOR UPDATE SKIP LOCKED` (the outbox relay) needs raw SQL.
+| AI mistake                                                                                                | How it was caught                                            | Outcome                                                                             |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Said Prisma was weak at atomic conditional updates                                                        | The AI corrected its own claim in a follow-up comparison     | `updateMany` with a `where` condition is used for every state change                |
+| Gave Prisma 6 migration steps for Prisma 7 (no automatic `prisma generate`)                               | I hit `Cannot read properties of undefined` while practising | `npm run db:migrate` now runs `generate` too                                        |
+| Amended a commit I had already pushed                                                                     | The branch history tangled when I pulled                     | Rule: check whether a branch is pushed before rewriting history                     |
+| Tried to undo a test change with `git checkout <file>`, which would have discarded other uncommitted work | Blocked by Claude Code's permission system                   | Changes are reverted by editing them back                                           |
+| Assumed BullMQ fails fast when Redis is down                                                              | A test it wrote timed out                                    | 3-second limit per job add ([5](#5-outbox-relay-a-production-hang-found-by-a-test)) |
 
-**Where I overruled the recommendation:** The AI recommended pg-boss, a Postgres-backed queue, because a job can be enqueued in the same transaction as the business change. I chose **BullMQ + Redis** instead: it is the more widely used tool and it gives operational visibility (Bull Board). I accepted the cost of a transactional outbox table to close the Redis/Postgres dual-write gap.
+## Selected interactions
 
-## 3. Scaffolding: checking versions instead of trusting defaults
+### 1. Requirements analysis before any code
 
-**Prompt (summary):** *"Scaffold the monorepo: Fastify, Prisma, BullMQ, Vite/React/Mantine."*
+- **Task:** Understand the brief and plan the work.
+- **I asked:** I pasted the assessment and the job description: _"Analyse it first and let's brainstorm. What is the plan? How long should it take?"_
+- **AI proposed:** Business rules implied by the data structures:
+  - `priceList` currencies are optional, so some products can't be sold in some currencies.
+  - `orderCurrency` and `deliveryCountry` are independent, so a customer can pay in GBP with Irish VAT.
+  - Coupons have `expired` but no `used` flag, so single use is undefined.
+  - The order counters need to be maintained.
 
-**What the check found:** Before installing, the AI queried the npm registry for current versions and their compatibility instead of relying on what it remembered. Three things it would have got wrong otherwise:
-- The `latest` tag of `typescript` is 7.0, the new Go-based compiler. `typescript-eslint` only supports `<6.1`, so I pinned **TypeScript 6.0**.
-- The `latest` tag of the `prisma` CLI points to an **8.0 release candidate**, while `@prisma/client` is on 7.10.1. Both are pinned to the stable **7.10.1**.
-- `prisma init` writes AI-agent skill folders into the repository. I tried it in a scratch folder first and wrote the Prisma files by hand instead.
+  It also mapped the job description's must-haves (idempotency, retries, signed webhooks) to features.
 
-**Known and accepted:** `npm audit` reports a ReDoS advisory in a transitive dependency of the Prisma **CLI**. The CLI is a development and migration tool and is not part of the runtime, so I accept it and track it until Prisma ships a fix.
+- **My evaluation:** Every rule was checked against the brief. The estimate became a day-by-day schedule ([PLAN.md](PLAN.md)), which I adjusted as the week went on.
+- **Decision:** Ambiguities are documented as assumptions ([ASSUMPTIONS.md](ASSUMPTIONS.md)) rather than sent as questions. I emailed the recruiter only about the missing seed data, and built an edge-case seed in the meantime.
+- **Verification:** The seed data deliberately contains each edge case (an IE customer paying in GBP, a GBP-only product, the last item in stock, expired and category coupons), and tests use them.
 
-## 4. An AI instruction that was wrong for the installed version
+### 2. Choosing the stack: steering, correcting and overruling
 
-**Context:** I asked for a step-by-step Prisma migration walkthrough so I could practise on a throwaway model.
+- **Task:** Pick a framework, ORM and job queue that I can defend in an interview.
+- **I asked:** First, pros and cons given my background (Express, Prisma). Then I reframed it: _"Imagine I have zero experience with either: which one is better to build with and explain?"_
+- **AI proposed:** Fastify and Prisma (built-in validation and OpenAPI; mature, readable schema). For jobs it recommended **pg-boss** twice, because jobs could be enqueued in the same database transaction as the business change.
+- **My evaluation:** I agreed on Fastify and Prisma. For jobs I chose **BullMQ + Redis**: it is the industry standard, and Bull Board makes retries visible. I accepted the cost, an outbox table to close the Postgres/Redis dual-write gap.
+- **Decision:** Fastify, Prisma 7, BullMQ, and a transactional outbox.
+- **Verification:** The outbox guarantees are covered by tests ([5](#5-outbox-relay-a-production-hang-found-by-a-test)).
 
-**What went wrong:** The steps said `prisma migrate dev` also regenerates the TypeScript client. That was true in Prisma 6 but not in Prisma 7. The migration created the table, but `prisma.productReview` was `undefined` at runtime (`Cannot read properties of undefined (reading 'create')`).
+### 3. AI knowledge vs installed versions
 
-**How it was found and fixed:** I reported the error. The AI then checked the generated client folder, saw from the file timestamps that it was from the previous day, and ran `prisma generate`. To stop this recurring, `npm run db:migrate` now runs `prisma migrate dev && prisma generate`.
+- **Task:** Scaffold the project with current libraries.
+- **AI proposed and checked:** It queried the npm registry and read installed package sources instead of relying on memory. Findings:
+  - `latest` TypeScript is 7.0 (the Go compiler), which `typescript-eslint` does not support yet, so TypeScript 6.0 is pinned.
+  - The Prisma CLI's `latest` tag is an 8.0 release candidate, so 7.10.1 stable is pinned.
+  - `prisma init` writes AI-agent skill folders into the repository, so it was tried in a scratch folder first.
+  - BullMQ 6 needs a ready-made `ioredis` client in ES modules.
+- **Where it still went wrong:** Its Prisma migration walkthrough was written for Prisma 6 (see the table above). I hit the runtime error and reported it. The AI traced it to a stale generated client using the file timestamps.
+- **Decision:** Version-specific behaviour is verified against the installed version. Accepted risk: an `npm audit` advisory in the Prisma CLI, a development tool that is not part of the runtime.
 
-**Takeaway:** AI knowledge lags behind library releases. Version-specific behaviour gets verified against the installed version.
+### 4. Concurrency: selling the last item exactly once
 
-## 5. Checking that the tests can actually fail
+- **Task:** Create orders that reserve stock and coupons safely when customers order at the same moment.
+- **AI proposed:** Conditional updates inside one transaction:
+  - stock: `UPDATE … SET inStock = inStock - qty WHERE id = ? AND inStock >= qty`;
+  - coupon: `… WHERE status = 'available'`;
+  - products locked in a fixed order to avoid deadlocks;
+  - an `Idempotency-Key` stored at the start of the transaction, so a double click waits and replays the first response.
+- **My evaluation:** I reviewed the diff and the file-by-file explanation before committing, and asked for plain-language walkthroughs ("two customers, one bookshelf") until I could explain the locking myself.
+- **Verification:** Race tests:
+  - 5 parallel orders for the last item give exactly one success and stock 0;
+  - 2 parallel orders using one coupon give one success;
+  - the same request sent twice at the same moment creates one order.
 
-**Context:** The first run of the catalogue and quote tests passed 47 out of 47.
+  A `pg` deprecation warning seen during these tests was traced to `@prisma/adapter-pg`, not our code, and logged as an open item.
 
-**What I did:** A suite that passes on its first run proves little unless it can fail. So I asked for a quick mutation check: temporarily change Irish VAT from 23% to 21%. Five tests failed, across both the unit and integration suites, each pointing at the VAT rule. Then the value was restored.
+### 5. Outbox relay: a production hang found by a test
 
-**A guard-rail moment:** The AI's first attempt restored the file with `git checkout <file>`. That command would also have discarded other uncommitted changes in the same file. The Claude Code permission system blocked it, and the change was undone by editing the value back instead.
+- **Task:** Move outbox events from Postgres into BullMQ without losing or duplicating any.
+- **AI proposed:** A relay using `FOR UPDATE SKIP LOCKED` so several worker instances can share the work, with BullMQ job id = outbox event id so a re-relay after a crash creates no duplicate.
+- **What went wrong:** The test _"Redis is down, nothing is lost"_ timed out. `queue.add()` waits indefinitely for Redis. In production that would block the relay while it holds database row locks.
+- **Decision:** Each add gets a 3-second limit, and the batch stops at the first Redis failure. An event that cannot be routed is recorded and skipped. A timed-out add that lands later is harmless, because the retry reuses the job id.
+- **Verification:** 7 relay tests against real Postgres and Redis, including Redis down then recovered, and two relays running in parallel.
 
-## 6. Proving the overselling protection works
+### 6. Proving the tests can fail: mutation checks
 
-**Context:** Order creation reserves stock with a conditional update: `UPDATE … SET inStock = inStock - qty WHERE id = ? AND inStock >= qty`. A race test fires 5 parallel orders for the last item in stock and expects exactly one success.
+- **Task:** Make sure the tests guard the rules, not just pass.
+- **Approach:** For each new protection, the AI temporarily removed it, ran the tests, then restored it. I reviewed each result:
 
-**Verification:** I wanted proof that the test really depends on that condition. So I temporarily removed `inStock >= qty`. The test failed with `[201, 201, 422, 422, 422]`: two customers bought the last bookshelf, because both requests had read "1 in stock" before either one wrote. With the condition restored, Postgres re-checks it after waiting for the other transaction's row lock, and only one order succeeds.
+| Protection removed                    | Test that failed                          | What would have gone wrong                  |
+| ------------------------------------- | ----------------------------------------- | ------------------------------------------- |
+| Irish VAT 23% → 21%                   | 5 unit and integration tests              | Wrong VAT charged to IE customers           |
+| `inStock >= qty` in the stock update  | Race test: `[201, 201, 422, 422, 422]`    | The last bookshelf sold twice               |
+| `jobId = outbox event id`             | Crash test: `expected 2 to be 1`          | Two confirmation emails for one payment     |
+| `paymentStatus = 'pending'` in expiry | Concurrent sweepers: `expected 7 to be 4` | Orders expired twice, stock restocked twice |
 
-**Also investigated rather than ignored:** A `pg` deprecation warning appeared during the parallel tests. Tracing it with `--trace-deprecation` showed it comes from inside `@prisma/adapter-pg`, not from our code. It is recorded as an open item.
+- **Also:** Expiry is tested with an injectable "now" (no 10-minute waits), plus one end-to-end test where the real BullMQ schedule expires an order with no API call. That checks the brief's "independent of the browser" requirement automatically.
 
-## 7. Outbox relay: library changes and a hang found by a test
+<!--
+Template for new entries:
 
-**Library check before coding:** The AI read the installed BullMQ 6 sources instead of relying on memory, and found two changes from the versions it knew. BullMQ no longer bundles a Redis client, and in native ES modules it needs a ready-made `ioredis` instance rather than connection options. It also turned out BullMQ 6 can use PostgreSQL as a queue backend, which is noted as an alternative.
-
-**A test exposed a production problem:** The test "Redis is down, nothing is lost" timed out. `queue.add()` does not fail when Redis is unreachable. It waits indefinitely, which in production would block the relay while it holds database row locks. Fix: each add gets a 3-second limit, and the batch stops at the first Redis failure. An event that cannot be routed is recorded and skipped. A timed-out add that lands later is harmless, because the retry uses the same job id.
-
-**Mutation check:** Removing `jobId: row.id` made the crash-recovery test fail with `expected 2 to be 1`, meaning one event became two jobs, which would mean two confirmation emails.
-
-## 8. Payment expiry: testing time without waiting, and one real end-to-end run
-
-**Approach:** The expiry function takes `now` as a parameter, so the tests can say "pretend it is 10 minutes later" instead of waiting. One end-to-end test runs the real BullMQ schedule and worker, with a 200 ms interval, and polls until the order flips to `expired` with no API call. That is the brief's "must not depend on the customer or the browser" requirement, checked automatically.
-
-**Mutation check:** Removing `paymentStatus: 'pending'` from the expiry's conditional update made the "two sweepers at once" test fail with `expected 7 to be 4`: orders were expired twice, so stock was restocked twice and the abandoned counter was inflated.
-
-<!-- Add more entries as we go: implementation, review, bugs found in generated code. -->
+### N. Title
+- **Task:**
+- **I asked:**
+- **AI proposed:**
+- **My evaluation:** (what I agreed or disagreed with, and why)
+- **Decision:**
+- **Verification:**
+-->
