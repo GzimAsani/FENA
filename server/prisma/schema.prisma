@@ -248,15 +248,19 @@ model OutboxEvent {
 }
 
 // Idempotency-Key storage for POST endpoints that create money-related side effects.
+// The row is inserted at the START of the business transaction (response still empty) so that a
+// concurrent duplicate request blocks on the primary key until the first one commits, then replays
+// its stored response. Nobody outside the transaction ever sees the empty response.
 model IdempotencyKey {
   key            String
   scope          String // e.g. "POST /orders"
-  requestHash    String
-  responseStatus Int
-  responseBody   Json
+  requestHash    String // SHA-256 of the request body: same key + different body is rejected
+  responseStatus Int?
+  responseBody   Json?
   createdAt      DateTime @default(now())
 
   @@id([scope, key])
+  @@index([createdAt]) // for deleting old keys
 }
 
 // Inbox for provider webhooks: an event id is processed at most once.

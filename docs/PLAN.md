@@ -67,17 +67,20 @@ docs/     assumptions, architecture, decisions, AI log
 
 ## Schedule (~30 h)
 
-| Day | Work |
-|---|---|
-| Thu 3 | Docs (assumptions, plan, AI log), scaffold, docker compose, Prisma schema, seed with edge cases |
-| Fri 4 | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency |
-| Sat 5 | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler |
-| Sun 6 | Refunds, integration and race tests, GitHub Actions |
-| Mon 7 | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline |
-| Tue 8 | Responsive polish, demo mode, optional Playwright happy path |
-| Wed 9 | README, architecture diagram, decisions, production readiness, AI section |
-| Thu 10 | Fresh-clone run-through, final review, submit |
+| Day | Work | Status |
+|---|---|---|
+| Thu 3 | Docs (assumptions, plan, AI log), scaffold, docker compose, Prisma schema, seed with edge cases | ✅ |
+| Fri 4 | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅ / in progress |
+| Sat 5 | Day off | |
+| Sun 6 | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler | |
+| Mon 7 | Refunds, race tests, GitHub Actions; start frontend | |
+| Tue 8 | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline | |
+| Wed 9 | Responsive polish, demo mode, README, architecture diagram, decisions, production readiness | |
+| Thu 10 | Buffer: finish what is left, fresh-clone run-through, final review, submit | |
 
 ## Open items
+
+- `@prisma/adapter-pg` triggers a `pg` deprecation warning (concurrent `client.query()` inside a transaction). It is harmless on pg 8. Keep `pg` on 8.x until Prisma updates the adapter.
+- Idempotency keys are never deleted yet: add a daily cleanup job (keys older than 24 h) with the worker.
 
 - Seed data: asked the recruiter. Until it arrives, use our own edge-case seed.

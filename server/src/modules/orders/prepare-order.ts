@@ -106,7 +106,7 @@ export async function prepareOrder(db: DbClient, input: PrepareOrderInput) {
     },
   });
 
-  return { customer, coupon, priced };
+  return { customer, coupon, priced, products: byId };
 }
 
 export type PreparedOrder = Awaited<ReturnType<typeof prepareOrder>>;
