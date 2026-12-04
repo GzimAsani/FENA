@@ -13,6 +13,7 @@ const Env = z.object({
   WEB_ORIGIN: z.string().default('http://localhost:5180'),
   ORDER_PAYMENT_TTL_SECONDS: z.coerce.number().int().positive().default(600),
   EXPIRY_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().positive().default(15),
+  OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(500),
   EMAIL_FAILURE_RATE: z.coerce.number().min(0).max(1).default(0),
   PAYMENT_PROVIDER_DELAY_MS: z.coerce.number().int().nonnegative().default(1500),
   PAYMENT_WEBHOOK_SECRET: z.string().min(16),
