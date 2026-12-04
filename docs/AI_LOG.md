@@ -69,4 +69,10 @@ It also mapped the job description's must-haves (idempotency, retries, signed re
 
 **Mutation check:** Removing `jobId: row.id` made the crash-recovery test fail with `expected 2 to be 1`, meaning one event became two jobs, which would mean two confirmation emails.
 
+## 8. Payment expiry: testing time without waiting, and one real end-to-end run
+
+**Approach:** The expiry function takes `now` as a parameter, so the tests can say "pretend it is 10 minutes later" instead of waiting. One end-to-end test runs the real BullMQ schedule and worker, with a 200 ms interval, and polls until the order flips to `expired` with no API call. That is the brief's "must not depend on the customer or the browser" requirement, checked automatically.
+
+**Mutation check:** Removing `paymentStatus: 'pending'` from the expiry's conditional update made the "two sweepers at once" test fail with `expected 7 to be 4`: orders were expired twice, so stock was restocked twice and the abandoned counter was inflated.
+
 <!-- Add more entries as we go: implementation, review, bugs found in generated code. -->
