@@ -1,0 +1,144 @@
+// Pricing engine: pure functions with no I/O, so every rule is unit-testable and the quote endpoint
+// and order creation are guaranteed to produce the same numbers. See docs/ASSUMPTIONS.md (#10–#15).
+import type { Country, Currency, ProductCategory } from '@fena/shared';
+import { unprocessable } from '../../lib/errors.js';
+import { bpsOf, percentOf } from './money.js';
+
+/** Standard VAT rates in basis points (1 bps = 0.01%). Assumption #10. */
+export const VAT_RATES_BPS: Readonly<Record<Country, number>> = { GB: 2000, IE: 2300 };
+
+export const vatRateFor = (country: Country): number => VAT_RATES_BPS[country];
+
+export interface PricedProduct {
+  id: string;
+  name: string;
+  category: ProductCategory | null;
+  priceGbpMinor: number | null;
+  priceEurMinor: number | null;
+}
+
+/** Price excl. VAT in the given currency, or null when the product is not sold in it. Assumption #4. */
+export function unitPriceFor(product: PricedProduct, currency: Currency): number | null {
+  return currency === 'GBP' ? product.priceGbpMinor : product.priceEurMinor;
+}
+
+export interface CouponInput {
+  code: string;
+  discountPercentage: number;
+  category: ProductCategory | null;
+}
+
+export interface PricingLineInput {
+  productId: string;
+  productName: string;
+  category: ProductCategory | null;
+  unitPriceMinor: number;
+  quantity: number;
+}
+
+export interface PricingInput {
+  currency: Currency;
+  deliveryCountry: Country;
+  lines: PricingLineInput[];
+  coupon: CouponInput | null;
+}
+
+export interface PricedLine extends PricingLineInput {
+  netMinor: number; // unit × quantity
+  discountMinor: number;
+  vatMinor: number;
+  totalMinor: number; // net − discount + VAT
+}
+
+export interface PricedOrder {
+  currency: Currency;
+  deliveryCountry: Country;
+  vatRateBps: number;
+  coupon: CouponInput | null;
+  lines: PricedLine[];
+  subtotalMinor: number; // Σ net, before discount
+  discountMinor: number;
+  vatMinor: number;
+  totalMinor: number; // amount payable
+}
+
+/** Does a coupon discount this line? Category coupons only match their category; null matches all. */
+export const couponAppliesToLine = (
+  coupon: CouponInput,
+  line: { category: ProductCategory | null },
+) => coupon.category === null || coupon.category === line.category;
+
+/**
+ * Calculates every line and the order totals. Per line, in this order (assumptions #11, #12):
+ *   net = unit × qty → discount = round(net × pct) → taxable = net − discount
+ *   → vat = round(taxable × rate) → total = taxable + vat
+ * Order totals are sums of line values, so the lines always add up to the order total exactly.
+ */
+export function priceOrder(input: PricingInput): PricedOrder {
+  if (input.lines.length === 0)
+    throw unprocessable('ORDER_EMPTY', 'An order needs at least one product');
+
+  const vatRateBps = vatRateFor(input.deliveryCountry);
+  const { coupon } = input;
+
+  const lines = input.lines.map((line): PricedLine => {
+    if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) {
+      throw new RangeError(`Invalid quantity ${line.quantity} for ${line.productId}`);
+    }
+    const netMinor = line.unitPriceMinor * line.quantity;
+    const discountMinor =
+      coupon && couponAppliesToLine(coupon, line)
+        ? percentOf(netMinor, coupon.discountPercentage)
+        : 0;
+    const taxableMinor = netMinor - discountMinor;
+    const vatMinor = bpsOf(taxableMinor, vatRateBps);
+    return { ...line, netMinor, discountMinor, vatMinor, totalMinor: taxableMinor + vatMinor };
+  });
+
+  const sum = (pick: (l: PricedLine) => number) => lines.reduce((acc, l) => acc + pick(l), 0);
+
+  return {
+    currency: input.currency,
+    deliveryCountry: input.deliveryCountry,
+    vatRateBps,
+    coupon,
+    lines,
+    subtotalMinor: sum((l) => l.netMinor),
+    discountMinor: sum((l) => l.discountMinor),
+    vatMinor: sum((l) => l.vatMinor),
+    totalMinor: sum((l) => l.totalMinor),
+  };
+}
+
+export interface CouponCandidate extends CouponInput {
+  expired: boolean;
+  status: 'available' | 'reserved' | 'used';
+}
+
+/**
+ * Business checks for applying a coupon to a cart (assumptions #13–#15). Ownership is checked by the
+ * caller, which only looks up coupons belonging to the ordering customer.
+ */
+export function assertCouponUsable(
+  coupon: CouponCandidate,
+  lines: ReadonlyArray<{ category: ProductCategory | null }>,
+): void {
+  if (coupon.expired) {
+    throw unprocessable('COUPON_EXPIRED', `Coupon ${coupon.code} has expired`);
+  }
+  if (coupon.status !== 'available') {
+    throw unprocessable(
+      'COUPON_UNAVAILABLE',
+      coupon.status === 'used'
+        ? `Coupon ${coupon.code} has already been used`
+        : `Coupon ${coupon.code} is held by another unpaid order`,
+    );
+  }
+  if (!lines.some((line) => couponAppliesToLine(coupon, line))) {
+    throw unprocessable(
+      'COUPON_NOT_APPLICABLE',
+      `Coupon ${coupon.code} only applies to ${coupon.category} products, and there are none in this order`,
+      { category: coupon.category },
+    );
+  }
+}
