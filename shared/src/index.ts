@@ -1,5 +1,8 @@
-// API contract shared by server and web: enums and request/response schemas.
+// API contract shared by server and web: one zod schema gives runtime validation (server),
+// TypeScript types (both sides) and the OpenAPI docs (/docs).
 import { z } from 'zod';
+
+// ------------------------------------------------------------------ enums
 
 export const Currency = z.enum(['GBP', 'EUR']);
 export type Currency = z.infer<typeof Currency>;
@@ -15,3 +18,132 @@ export type PaymentStatus = z.infer<typeof PaymentStatus>;
 
 export const OrderStatus = z.enum(['awaiting_payment', 'confirmed', 'cancelled', 'refunded']);
 export type OrderStatus = z.infer<typeof OrderStatus>;
+
+export const CouponStatus = z.enum(['available', 'reserved', 'used']);
+export type CouponStatus = z.infer<typeof CouponStatus>;
+
+// ------------------------------------------------------------------ shared pieces
+
+/** Emails are matched case-insensitively: trimmed and lower-cased before validation. */
+export const Email = z.string().trim().toLowerCase().pipe(z.email());
+
+/** Coupon codes are case-insensitive: "welcome10" and "WELCOME10" are the same coupon. */
+export const CouponCode = z.string().trim().toUpperCase().min(1).max(64);
+
+/** Every error response has the same shape, so clients handle errors in one place. */
+export const ErrorResponse = z.object({
+  error: z.object({
+    code: z.string().describe('Stable machine-readable code, e.g. COUPON_EXPIRED'),
+    message: z.string().describe('Human-readable explanation'),
+    details: z.record(z.string(), z.unknown()).optional(),
+  }),
+});
+export type ErrorResponse = z.infer<typeof ErrorResponse>;
+
+// ------------------------------------------------------------------ customers
+
+export const IdentifyRequest = z.object({ email: Email });
+export type IdentifyRequest = z.infer<typeof IdentifyRequest>;
+
+export const CustomerCoupon = z.object({
+  code: z.string(),
+  discountPercentage: z.number().int(),
+  category: ProductCategory.nullable(),
+  expired: z.boolean(),
+  status: CouponStatus,
+});
+export type CustomerCoupon = z.infer<typeof CustomerCoupon>;
+
+export const CustomerProfile = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  deliveryCountry: Country,
+  orderCurrency: Currency,
+  vatRateBps: z
+    .number()
+    .int()
+    .describe('VAT rate of the delivery country in basis points (2000 = 20%)'),
+  coupons: z.array(CustomerCoupon),
+});
+export type CustomerProfile = z.infer<typeof CustomerProfile>;
+
+// ------------------------------------------------------------------ products
+
+export const ProductAvailability = z.enum([
+  'in_stock',
+  'backorder', // out of stock, but can still be ordered
+  'out_of_stock',
+  'not_sold_in_currency',
+]);
+export type ProductAvailability = z.infer<typeof ProductAvailability>;
+
+export const ProductsQuery = z.object({ currency: Currency });
+
+export const Product = z.object({
+  id: z.string(),
+  name: z.string(),
+  shortDescription: z.string(),
+  category: ProductCategory.nullable(),
+  currency: Currency,
+  unitPriceMinor: z
+    .number()
+    .int()
+    .nullable()
+    .describe('Excl. VAT; null when not sold in this currency'),
+  inStock: z.number().int().describe('Units available now (never negative)'),
+  availability: ProductAvailability,
+});
+export type Product = z.infer<typeof Product>;
+
+export const ProductsResponse = z.object({ products: z.array(Product) });
+export type ProductsResponse = z.infer<typeof ProductsResponse>;
+
+// ------------------------------------------------------------------ quote
+
+export const MAX_QUANTITY_PER_PRODUCT = 99;
+
+export const CartItem = z.object({
+  productId: z.string().min(1),
+  quantity: z.number().int().min(1).max(MAX_QUANTITY_PER_PRODUCT),
+});
+
+export const QuoteRequest = z.object({
+  email: Email,
+  items: z.array(CartItem).min(1).max(50),
+  couponCode: CouponCode.optional(),
+});
+export type QuoteRequest = z.infer<typeof QuoteRequest>;
+
+export const AppliedCoupon = z.object({
+  code: z.string(),
+  discountPercentage: z.number().int(),
+  category: ProductCategory.nullable(),
+});
+
+export const PricedLine = z.object({
+  productId: z.string(),
+  productName: z.string(),
+  category: ProductCategory.nullable(),
+  unitPriceMinor: z.number().int(),
+  quantity: z.number().int(),
+  backorderedQuantity: z.number().int().describe('Units that will ship later (backorder)'),
+  netMinor: z.number().int(),
+  discountMinor: z.number().int(),
+  vatMinor: z.number().int(),
+  totalMinor: z.number().int(),
+});
+export type PricedLine = z.infer<typeof PricedLine>;
+
+export const QuoteResponse = z.object({
+  currency: Currency,
+  deliveryCountry: Country,
+  vatRateBps: z.number().int(),
+  coupon: AppliedCoupon.nullable(),
+  lines: z.array(PricedLine),
+  subtotalMinor: z.number().int().describe('Sum of line net amounts, before discount'),
+  discountMinor: z.number().int(),
+  vatMinor: z.number().int(),
+  totalMinor: z.number().int().describe('Amount payable'),
+});
+export type QuoteResponse = z.infer<typeof QuoteResponse>;

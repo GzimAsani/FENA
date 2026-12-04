@@ -1,6 +1,6 @@
 // Orders module schema.
 // Customers, coupons and products mirror the existing structures from the brief. Changes to them:
-//   - coupons are normalised into their own table and gain a `status` (single-use, see docs/ASSUMPTIONS.md #15)
+//   - coupons are normalised into their own table and gain a `status` (single-use, see docs/ASSUMPTIONS.md #16)
 //   - PriceList is flattened into two nullable columns
 // Money is always integer minor units. Percentages and VAT rates are integers (VAT in basis points).
 

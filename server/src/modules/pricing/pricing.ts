@@ -1,5 +1,5 @@
 // Pricing engine: pure functions with no I/O, so every rule is unit-testable and the quote endpoint
-// and order creation are guaranteed to produce the same numbers. See docs/ASSUMPTIONS.md (#10–#15).
+// and order creation are guaranteed to produce the same numbers. See docs/ASSUMPTIONS.md (#10–#16).
 import type { Country, Currency, ProductCategory } from '@fena/shared';
 import { unprocessable } from '../../lib/errors.js';
 import { bpsOf, percentOf } from './money.js';
@@ -36,26 +36,27 @@ export interface PricingLineInput {
   quantity: number;
 }
 
-export interface PricingInput {
+/** Generic over the line type: extra fields on the input lines (e.g. backorderedQuantity) are kept. */
+export interface PricingInput<L extends PricingLineInput = PricingLineInput> {
   currency: Currency;
   deliveryCountry: Country;
-  lines: PricingLineInput[];
+  lines: L[];
   coupon: CouponInput | null;
 }
 
-export interface PricedLine extends PricingLineInput {
+export type PricedLine<L extends PricingLineInput = PricingLineInput> = L & {
   netMinor: number; // unit × quantity
   discountMinor: number;
   vatMinor: number;
   totalMinor: number; // net − discount + VAT
-}
+};
 
-export interface PricedOrder {
+export interface PricedOrder<L extends PricingLineInput = PricingLineInput> {
   currency: Currency;
   deliveryCountry: Country;
   vatRateBps: number;
   coupon: CouponInput | null;
-  lines: PricedLine[];
+  lines: PricedLine<L>[];
   subtotalMinor: number; // Σ net, before discount
   discountMinor: number;
   vatMinor: number;
@@ -74,14 +75,14 @@ export const couponAppliesToLine = (
  *   → vat = round(taxable × rate) → total = taxable + vat
  * Order totals are sums of line values, so the lines always add up to the order total exactly.
  */
-export function priceOrder(input: PricingInput): PricedOrder {
+export function priceOrder<L extends PricingLineInput>(input: PricingInput<L>): PricedOrder<L> {
   if (input.lines.length === 0)
     throw unprocessable('ORDER_EMPTY', 'An order needs at least one product');
 
   const vatRateBps = vatRateFor(input.deliveryCountry);
   const { coupon } = input;
 
-  const lines = input.lines.map((line): PricedLine => {
+  const lines = input.lines.map((line): PricedLine<L> => {
     if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) {
       throw new RangeError(`Invalid quantity ${line.quantity} for ${line.productId}`);
     }
@@ -95,7 +96,7 @@ export function priceOrder(input: PricingInput): PricedOrder {
     return { ...line, netMinor, discountMinor, vatMinor, totalMinor: taxableMinor + vatMinor };
   });
 
-  const sum = (pick: (l: PricedLine) => number) => lines.reduce((acc, l) => acc + pick(l), 0);
+  const sum = (pick: (l: PricedLine<L>) => number) => lines.reduce((acc, l) => acc + pick(l), 0);
 
   return {
     currency: input.currency,
@@ -116,7 +117,7 @@ export interface CouponCandidate extends CouponInput {
 }
 
 /**
- * Business checks for applying a coupon to a cart (assumptions #13–#15). Ownership is checked by the
+ * Business checks for applying a coupon to a cart (assumptions #13–#16). Ownership is checked by the
  * caller, which only looks up coupons belonging to the ordering customer.
  */
 export function assertCouponUsable(
