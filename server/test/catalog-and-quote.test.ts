@@ -1,0 +1,257 @@
+// Integration tests: real HTTP requests (via app.inject) through validation, services and Postgres.
+// Data comes from prisma/seed-data; the comments name the seed edge case each test relies on.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { App } from '../src/app.js';
+import { prisma } from '../src/db.js';
+import { createTestApp, postJson } from './helpers.js';
+
+let app: App;
+beforeAll(async () => {
+  app = await createTestApp();
+});
+afterAll(async () => {
+  await app.close();
+  await prisma.$disconnect();
+});
+
+const quote = (body: unknown) => postJson(app, '/orders/quote', body);
+const errorCode = (res: { json: () => unknown }) =>
+  (res.json() as { error: { code: string } }).error.code;
+
+describe('POST /customers/identify', () => {
+  it('finds a customer regardless of email case and surrounding spaces', async () => {
+    const res = await postJson(app, '/customers/identify', { email: '  Conor.Byrne@Example.IE ' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      id: 'cus_003',
+      deliveryCountry: 'IE',
+      orderCurrency: 'GBP', // seed: IE customer who pays in GBP
+      vatRateBps: 2300,
+      coupons: [{ code: 'TECH25', category: 'electronics', expired: false, status: 'available' }],
+    });
+  });
+
+  it('returns 404 CUSTOMER_NOT_FOUND for an unknown email', async () => {
+    const res = await postJson(app, '/customers/identify', { email: 'nobody@example.com' });
+    expect(res.statusCode).toBe(404);
+    expect(errorCode(res)).toBe('CUSTOMER_NOT_FOUND');
+  });
+
+  it('returns 400 VALIDATION_ERROR for an invalid email', async () => {
+    const res = await postJson(app, '/customers/identify', { email: 'not-an-email' });
+    expect(res.statusCode).toBe(400);
+    expect(errorCode(res)).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('GET /products', () => {
+  it('prices the catalogue in the requested currency and reports availability', async () => {
+    const res = await app.inject({ method: 'GET', url: '/products?currency=EUR' });
+    expect(res.statusCode).toBe(200);
+    const byId = Object.fromEntries(
+      (res.json() as { products: Array<{ id: string }> }).products.map((p) => [p.id, p]),
+    );
+
+    expect(byId['prd_001']).toMatchObject({ unitPriceMinor: 57900, availability: 'in_stock' });
+    expect(byId['prd_002']).toMatchObject({ inStock: 0, availability: 'backorder' });
+    expect(byId['prd_005']).toMatchObject({ inStock: 0, availability: 'out_of_stock' });
+    expect(byId['prd_006']).toMatchObject({
+      unitPriceMinor: null, // GBP-only product
+      availability: 'not_sold_in_currency',
+    });
+  });
+
+  it('rejects a missing or unsupported currency', async () => {
+    expect((await app.inject({ method: 'GET', url: '/products' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/products?currency=USD' })).statusCode).toBe(
+      400,
+    );
+  });
+});
+
+describe('POST /orders/quote: pricing', () => {
+  it('uses the customer currency for prices and the delivery country for VAT', async () => {
+    // Conor: delivers to IE (23% VAT) but pays in GBP
+    const res = await quote({
+      email: 'conor.byrne@example.ie',
+      items: [{ productId: 'prd_008', quantity: 1 }],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      currency: 'GBP',
+      deliveryCountry: 'IE',
+      vatRateBps: 2300,
+      subtotalMinor: 1299, // GBP price of the mug
+      vatMinor: 299, // 1299 × 23% = 298.77 → 299
+      totalMinor: 1598,
+    });
+  });
+
+  it('merges repeated products into one line before pricing', async () => {
+    const res = await quote({
+      email: 'alice@example.com',
+      items: [
+        { productId: 'prd_009', quantity: 1 },
+        { productId: 'prd_009', quantity: 2 },
+      ],
+    });
+    const body = res.json() as { lines: Array<{ quantity: number }>; vatMinor: number };
+    expect(body.lines).toHaveLength(1);
+    expect(body.lines[0]?.quantity).toBe(3);
+    // One line: VAT on 999 = 199.8 → 200. Three separate lines would give 3 × 67 = 201.
+    expect(body.vatMinor).toBe(200);
+  });
+
+  it('applies a coupon case-insensitively, before VAT', async () => {
+    const res = await quote({
+      email: 'alice@example.com',
+      items: [{ productId: 'prd_001', quantity: 1 }],
+      couponCode: 'furniture20',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      coupon: { code: 'FURNITURE20', discountPercentage: 20, category: 'furniture' },
+      subtotalMinor: 49900,
+      discountMinor: 9980,
+      vatMinor: 7984, // 20% of 39920, not of 49900
+      totalMinor: 47904,
+    });
+  });
+
+  it('reports units that will be backordered', async () => {
+    // Standing desk: 2 in stock, backorders allowed
+    const res = await quote({
+      email: 'alice@example.com',
+      items: [{ productId: 'prd_010', quantity: 3 }],
+    });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { lines: unknown[] }).lines[0]).toMatchObject({
+      quantity: 3,
+      backorderedQuantity: 1,
+    });
+  });
+
+  it('has no side effects: stock and coupons are untouched', async () => {
+    const before = await prisma.product.findUniqueOrThrow({ where: { id: 'prd_003' } });
+    await quote({
+      email: 'alice@example.com',
+      items: [{ productId: 'prd_003', quantity: 1 }],
+      couponCode: 'WELCOME10',
+    });
+    const after = await prisma.product.findUniqueOrThrow({ where: { id: 'prd_003' } });
+    const coupon = await prisma.discountCoupon.findFirstOrThrow({ where: { code: 'WELCOME10' } });
+    expect(after.inStock).toBe(before.inStock);
+    expect(coupon.status).toBe('available');
+  });
+});
+
+describe('POST /orders/quote: business rule violations', () => {
+  const cases: Array<[string, unknown, string]> = [
+    [
+      'unknown customer',
+      { email: 'nobody@example.com', items: [{ productId: 'prd_001', quantity: 1 }] },
+      'CUSTOMER_NOT_FOUND',
+    ],
+    [
+      'unknown product',
+      { email: 'alice@example.com', items: [{ productId: 'prd_999', quantity: 1 }] },
+      'PRODUCT_NOT_FOUND',
+    ],
+    [
+      'product not sold in the customer currency (GBP-only hub, EUR customer)',
+      { email: 'sean.murphy@example.ie', items: [{ productId: 'prd_006', quantity: 1 }] },
+      'PRODUCT_NOT_AVAILABLE_IN_CURRENCY',
+    ],
+    [
+      'more than in stock, backorders not allowed (bookshelf: 1 left)',
+      { email: 'alice@example.com', items: [{ productId: 'prd_003', quantity: 2 }] },
+      'INSUFFICIENT_STOCK',
+    ],
+    [
+      'sold out, backorders not allowed (monitor)',
+      { email: 'alice@example.com', items: [{ productId: 'prd_005', quantity: 1 }] },
+      'INSUFFICIENT_STOCK',
+    ],
+    [
+      'merged quantity above the limit',
+      {
+        email: 'alice@example.com',
+        items: [
+          { productId: 'prd_008', quantity: 60 },
+          { productId: 'prd_008', quantity: 60 },
+        ],
+      },
+      'QUANTITY_LIMIT_EXCEEDED',
+    ],
+    [
+      "another customer's coupon",
+      {
+        email: 'conor.byrne@example.ie',
+        items: [{ productId: 'prd_001', quantity: 1 }],
+        couponCode: 'FURNITURE20', // belongs to Alice
+      },
+      'COUPON_NOT_FOUND',
+    ],
+    [
+      'expired coupon',
+      {
+        email: 'alice@example.com',
+        items: [{ productId: 'prd_001', quantity: 1 }],
+        couponCode: 'SUMMER15',
+      },
+      'COUPON_EXPIRED',
+    ],
+    [
+      'category coupon with no matching product',
+      {
+        email: 'alice@example.com',
+        items: [{ productId: 'prd_004', quantity: 1 }],
+        couponCode: 'FURNITURE20',
+      },
+      'COUPON_NOT_APPLICABLE',
+    ],
+  ];
+
+  it.each(cases)('rejects %s with 422', async (_name, body, code) => {
+    const res = await quote(body);
+    expect(res.statusCode).toBe(422);
+    expect(errorCode(res)).toBe(code);
+  });
+
+  it('rejects an empty cart and a fractional quantity with 400', async () => {
+    expect((await quote({ email: 'alice@example.com', items: [] })).statusCode).toBe(400);
+    const res = await quote({
+      email: 'alice@example.com',
+      items: [{ productId: 'prd_001', quantity: 1.5 }],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(errorCode(res)).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('API conventions', () => {
+  it('answers unknown routes with the standard error shape', async () => {
+    const res = await app.inject({ method: 'GET', url: '/nope' });
+    expect(res.statusCode).toBe(404);
+    expect(errorCode(res)).toBe('ROUTE_NOT_FOUND');
+  });
+
+  it('answers malformed JSON with 400 in the standard error shape', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/orders/quote',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"email":',
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toHaveProperty('error.code');
+  });
+
+  it('serves the OpenAPI document', async () => {
+    const res = await app.inject({ method: 'GET', url: '/docs/json' });
+    expect(res.statusCode).toBe(200);
+    expect(Object.keys((res.json() as { paths: object }).paths)).toEqual(
+      expect.arrayContaining(['/customers/identify', '/products', '/orders/quote']),
+    );
+  });
+});
