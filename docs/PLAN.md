@@ -80,6 +80,9 @@ docs/     assumptions, architecture, decisions, AI log
 
 ## Open items
 
+- Bull Board (`/admin/queues`) has no authentication. Production: admin auth or internal network only.
+- BullMQ 6 can also use PostgreSQL as its queue backend. We use Redis (decided); worth mentioning as an option.
+
 - `@prisma/adapter-pg` triggers a `pg` deprecation warning (concurrent `client.query()` inside a transaction). It is harmless on pg 8. Keep `pg` on 8.x until Prisma updates the adapter.
 - Idempotency keys are never deleted yet: add a daily cleanup job (keys older than 24 h) with the worker.
 

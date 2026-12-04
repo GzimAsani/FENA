@@ -61,4 +61,12 @@ It also mapped the job description's must-haves (idempotency, retries, signed re
 
 **Also investigated rather than ignored:** A `pg` deprecation warning appeared during the parallel tests. Tracing it with `--trace-deprecation` showed it comes from inside `@prisma/adapter-pg`, not from our code. It is recorded as an open item.
 
+## 7. Outbox relay: library changes and a hang found by a test
+
+**Library check before coding:** The AI read the installed BullMQ 6 sources instead of relying on memory, and found two changes from the versions it knew. BullMQ no longer bundles a Redis client, and in native ES modules it needs a ready-made `ioredis` instance rather than connection options. It also turned out BullMQ 6 can use PostgreSQL as a queue backend, which is noted as an alternative.
+
+**A test exposed a production problem:** The test "Redis is down, nothing is lost" timed out. `queue.add()` does not fail when Redis is unreachable. It waits indefinitely, which in production would block the relay while it holds database row locks. Fix: each add gets a 3-second limit, and the batch stops at the first Redis failure. An event that cannot be routed is recorded and skipped. A timed-out add that lands later is harmless, because the retry uses the same job id.
+
+**Mutation check:** Removing `jobId: row.id` made the crash-recovery test fail with `expected 2 to be 1`, meaning one event became two jobs, which would mean two confirmation emails.
+
 <!-- Add more entries as we go: implementation, review, bugs found in generated code. -->

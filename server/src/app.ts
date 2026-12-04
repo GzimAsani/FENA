@@ -15,6 +15,9 @@ import { healthRoutes } from './modules/health/health.routes.js';
 import { customerRoutes } from './modules/customers/customers.routes.js';
 import { productRoutes } from './modules/products/products.routes.js';
 import { orderRoutes } from './modules/orders/orders.routes.js';
+import { registerQueueDashboard } from './queue/dashboard.js';
+import { closeQueues, createQueues } from './queue/queues.js';
+import { createRedisConnection } from './queue/redis.js';
 
 export async function buildApp(options: { logger?: FastifyServerOptions['logger'] } = {}) {
   const app = Fastify({ logger: options.logger ?? false }).withTypeProvider<ZodTypeProvider>();
@@ -31,6 +34,14 @@ export async function buildApp(options: { logger?: FastifyServerOptions['logger'
 
   await app.register(cors, { origin: config.WEB_ORIGIN });
 
+  // Redis: queue dashboard and readiness check. Closed together with the app.
+  const redis = createRedisConnection('producer');
+  const queues = createQueues(redis);
+  app.addHook('onClose', async () => {
+    await closeQueues(queues);
+    redis.disconnect();
+  });
+
   // OpenAPI spec generated from the same zod schemas; UI at /docs, JSON at /docs/json
   await app.register(swagger, {
     openapi: {
@@ -41,13 +52,15 @@ export async function buildApp(options: { logger?: FastifyServerOptions['logger'
       },
     },
     transform: jsonSchemaTransform,
+    hideUntagged: true, // only our documented API, not the dashboard's internal routes
   });
   await app.register(swaggerUi, { routePrefix: '/docs' });
 
-  await app.register(healthRoutes);
+  await app.register(healthRoutes, { redis });
   await app.register(customerRoutes);
   await app.register(productRoutes);
   await app.register(orderRoutes);
+  await registerQueueDashboard(app, queues);
 
   return app;
 }
