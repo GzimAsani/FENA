@@ -114,42 +114,42 @@ model Product {
 // ---------------------------------------------------------------- orders module
 
 model Order {
-  id                       String           @id @default(uuid())
-  number                   Int              @unique @default(autoincrement()) // human-friendly reference
-  customerId               String
-  customer                 Customer         @relation(fields: [customerId], references: [id])
-  customerEmail            String // snapshot for the confirmation email
-  status                   OrderStatus      @default(awaiting_payment)
-  paymentStatus            PaymentStatus    @default(pending)
+  id            String        @id @default(uuid())
+  number        Int           @unique @default(autoincrement()) // human-friendly reference
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  customerEmail String // snapshot for the confirmation email
+  status        OrderStatus   @default(awaiting_payment)
+  paymentStatus PaymentStatus @default(pending)
 
   // Snapshots taken at creation: later changes to customer, coupon or VAT config do not alter the order.
-  currency                 Currency
-  deliveryCountry          Country
-  vatRateBps               Int
-  couponId                 String?
-  coupon                   DiscountCoupon?  @relation(fields: [couponId], references: [id])
-  couponCode               String?
-  couponPercentage         Int?
-  couponCategory           ProductCategory?
+  currency         Currency
+  deliveryCountry  Country
+  vatRateBps       Int
+  couponId         String?
+  coupon           DiscountCoupon?  @relation(fields: [couponId], references: [id])
+  couponCode       String?
+  couponPercentage Int?
+  couponCategory   ProductCategory?
 
-  subtotalMinor            Int // sum of line net amounts, before discount
-  discountMinor            Int
-  vatMinor                 Int
-  totalMinor               Int
+  subtotalMinor Int // sum of line net amounts, before discount
+  discountMinor Int
+  vatMinor      Int
+  totalMinor    Int
 
-  expiresAt                DateTime
-  paidAt                   DateTime?
-  expiredAt                DateTime?
-  refundRequestedAt        DateTime?
-  refundedAt               DateTime?
-  createdAt                DateTime         @default(now())
-  updatedAt                DateTime         @updatedAt
+  expiresAt         DateTime
+  paidAt            DateTime?
+  expiredAt         DateTime?
+  refundRequestedAt DateTime?
+  refundedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  lines                    OrderLine[]
-  paymentAttempts          PaymentAttempt[]
-  refund                   Refund?
-  notifications            Notification[]
-  events                   OrderEvent[]
+  lines           OrderLine[]
+  paymentAttempts PaymentAttempt[]
+  refund          Refund?
+  notifications   Notification[]
+  events          OrderEvent[]
 
   @@index([paymentStatus, expiresAt]) // expiry sweeper
   @@index([customerId, createdAt])
@@ -175,16 +175,16 @@ model OrderLine {
 }
 
 model PaymentAttempt {
-  id                String               @id @default(uuid())
-  orderId           String
-  order             Order                @relation(fields: [orderId], references: [id])
-  status            PaymentAttemptStatus @default(processing)
-  simulatedOutcome  String // "success" | "failure": what the mock provider should do
-  amountMinor       Int
-  currency          Currency
-  failureReason     String?
-  createdAt         DateTime             @default(now())
-  completedAt       DateTime?
+  id               String               @id @default(uuid())
+  orderId          String
+  order            Order                @relation(fields: [orderId], references: [id])
+  status           PaymentAttemptStatus @default(processing)
+  simulatedOutcome String // "success" | "failure": what the mock provider should do
+  amountMinor      Int
+  currency         Currency
+  failureReason    String?
+  createdAt        DateTime             @default(now())
+  completedAt      DateTime?
 
   @@index([orderId])
 }
