@@ -94,4 +94,4 @@ docs/     assumptions, architecture, decisions, AI log
 
 - Frontend bundle is one ~200 kB (gzip) file. Polish: load pages lazily so the shop does not wait for the order pages.
 
-- Seed data: asked the recruiter. Until it arrives, use our own edge-case seed.
+- Seed data: the recruiter confirmed our own seed is fine (brief's structures, edge cases on purpose).
