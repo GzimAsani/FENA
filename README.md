@@ -21,19 +21,11 @@ You need **Node.js 22** (see `.nvmrc`) and **Docker**.
 
 ```bash
 npm ci
-cp .env.example server/.env
-npm run infra:up            # PostgreSQL, Redis and Mailpit in Docker
-npm run db:migrate          # create the tables
-npm run db:seed             # 10 products, 5 customers with coupons
+npm run setup     # server/.env, PostgreSQL + Redis + Mailpit in Docker, migrations, seed data
+npm run dev       # API, worker and shop together, in one terminal
 ```
 
-Then start three processes, each in its own terminal:
-
-```bash
-npm run dev:api             # HTTP API
-npm run dev:worker          # background jobs: payments, emails, expiry
-npm run dev:web             # the shop
-```
+`npm run setup` is safe to run again: it keeps an existing `server/.env`, never resets the database, and seeds only an empty one (`npm run db:reset` starts fresh). Prefer separate terminals? `npm run dev:api`, `npm run dev:worker` and `npm run dev:web` start the three processes one by one.
 
 | Open                                                              | What                                         |
 | ----------------------------------------------------------------- | -------------------------------------------- |
@@ -44,7 +36,7 @@ npm run dev:web             # the shop
 
 **Seed data.** The brief's initial data was not provided, so, with the recruiter's agreement, the seed is my own: [server/prisma/seed-data/](server/prisma/seed-data/) uses the brief's customer and product structures unchanged, with edge cases on purpose (last item in stock, backorders, products sold in one currency only, uncategorised products, expired coupons, an Irish customer paying in GBP, a price that exercises VAT rounding).
 
-**Tip for a demo:** set `ORDER_PAYMENT_TTL_SECONDS=60` in `server/.env` (and restart the API and worker) to watch an order expire after one minute instead of ten.
+**Tip for a demo:** set `ORDER_PAYMENT_TTL_SECONDS=60` in `server/.env` (and restart `npm run dev`) to watch an order expire after one minute instead of ten.
 
 ## A 3-minute tour
 

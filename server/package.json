@@ -14,7 +14,8 @@
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:format": "prisma format"
+    "db:format": "prisma format",
+    "db:setup": "prisma migrate deploy && tsx prisma/seed.ts --if-empty"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
