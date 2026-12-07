@@ -152,6 +152,14 @@ Also run once by hand with the real API and worker processes: a declined payment
 - **Verification:** A mutation check with a realistic bug, "read the status, then update without a condition", instead of just deleting the condition. Six parallel requests then returned `[202, 500, 500, 500, 500, 500]` and the test failed. The database still held **one** refund: the unique `Refund.orderId` constraint rejected the others.
 - **Decision:** Both layers stay. The conditional update gives the customer a clean 409 and is the real guard. The unique constraint is the backstop, so a future bug produces an error instead of paying money back twice.
 
+### 9. Refunds and backorders: an AI argument that was only half right
+
+- **Task:** Decide what a refund does to stock. The brief says nothing about it.
+- **AI proposed:** No restock (a refund returns money, not goods), but cancel the order's backordered units, "because they never existed, so they cannot have shipped".
+- **My evaluation:** The second half was wrong as stated. If the supplier delivers stock after the order, the backordered unit can ship too. Releasing it then would show a desk for sale that is already in the customer's home. When I pointed out the case, the AI agreed and changed the rule. A backorder is only owed while stock is below zero, so a refund releases at most that much and never raises stock above zero.
+- **Decision:** Release backorders on refund, capped at zero. Without a fulfilment module this is the safe middle: in the common case it clears the debt exactly, and at worst it leaves a little debt on the books. It never creates stock that may not exist.
+- **Verification:** Two tests: a desk order with one unit backordered (stock −1 → 0, the units that were in stock stay sold), and one where a delivery arrived before the refund (−2 + 1 → 0, not +1). Mutation checks: removing the cap, the release or the backorder-only filter each fails a test.
+
 <!--
 Template for new entries:
 

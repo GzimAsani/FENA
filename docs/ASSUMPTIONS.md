@@ -16,7 +16,7 @@ In a real team I would confirm the items marked **(PM)** with the Product Manage
 6. **Stock is reserved when the order is created, not when it is paid.** This means a customer cannot pay for an item that someone else bought in the meantime. The reservation is released when the order expires.
 7. **`allowSellingWhenOutOfStock = true` allows `inStock` to go negative.** A negative number means units on backorder, the same model Shopify uses for "continue selling when out of stock". Otherwise an order fails if stock is insufficient, and the decrement is atomic so two buyers cannot both get the last item.
 8. **Quantity is a whole number from 1 to 99 per product.** The upper limit is a sanity limit **(PM)**. If the same product is sent twice in one cart, the lines are merged first. That keeps "Mug × 1 + Mug × 2" priced exactly like "Mug × 3", because VAT is rounded once instead of twice.
-9. **A refund does not put items back in stock automatically.** Restocking belongs to a returns process, which is out of scope **(PM)**.
+9. **A refund does not put items back in stock automatically.** A refund returns the money, not the goods: the items may have shipped, been kept or been thrown away. Restocking belongs to a returns process, which is out of scope **(PM)**. The exception is **backordered units**: they are no longer owed, so a completed refund reduces the backorder. Stock never goes above zero this way, because if new stock arrived in the meantime, the unit may have shipped too.
 
 ## Pricing, VAT and coupons
 
