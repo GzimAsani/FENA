@@ -1,6 +1,7 @@
 // The cart is plain data plus pure functions, so its rules are easy to test (cart.test.ts).
 // It holds only product ids and quantities: prices always come from the server's quote.
-import { MAX_QUANTITY_PER_PRODUCT, type Product, type QuoteRequest } from '@fena/shared';
+import type { Product, QuoteRequest } from '@fena/shared';
+import { MAX_QUANTITY_PER_PRODUCT } from '@fena/shared/limits';
 
 export interface CartItem {
   productId: string;

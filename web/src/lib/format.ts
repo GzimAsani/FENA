@@ -1,6 +1,6 @@
 import type { Country, CustomerCoupon, PaymentStatus, ProductCategory } from '@fena/shared';
 
-export { formatMoney, formatVatRate } from '@fena/shared';
+export { formatMoney, formatVatRate } from '@fena/shared/format';
 
 export const countryName: Record<Country, string> = { GB: 'United Kingdom', IE: 'Ireland' };
 

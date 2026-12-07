@@ -1,6 +1,7 @@
 // API contract shared by server and web: one zod schema gives runtime validation (server),
 // TypeScript types (both sides) and the OpenAPI docs (/docs).
 import { z } from 'zod';
+import { MAX_QUANTITY_PER_PRODUCT } from './limits.js';
 
 // ------------------------------------------------------------------ enums
 
@@ -47,14 +48,11 @@ export const ErrorResponse = z.object({
 });
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
-// ------------------------------------------------------------------ formatting
+// ------------------------------------------------------------------ formatting and limits
 
-/** Money is stored in minor units (pence, cents). One formatter for the shop, the API and emails. */
-export const formatMoney = (minor: number, currency: string) =>
-  new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(minor / 100);
-
-/** 2000 basis points → "20%". */
-export const formatVatRate = (bps: number) => `${bps / 100}%`;
+// Plain modules without zod: the web app imports them directly (@fena/shared/format, /limits).
+export { formatMoney, formatVatRate } from './format.js';
+export { MAX_QUANTITY_PER_PRODUCT } from './limits.js';
 
 // ------------------------------------------------------------------ customers
 
@@ -132,8 +130,6 @@ export const ProductsResponse = z.object({ products: z.array(Product) });
 export type ProductsResponse = z.infer<typeof ProductsResponse>;
 
 // ------------------------------------------------------------------ quote
-
-export const MAX_QUANTITY_PER_PRODUCT = 99;
 
 export const CartItem = z.object({
   productId: z.string().min(1),
