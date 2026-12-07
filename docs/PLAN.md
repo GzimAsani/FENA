@@ -4,15 +4,15 @@ Deadline: Fri 11 Dec 2026. Target: submit Thu 10 Dec.
 
 ## Stack
 
-| Layer | Choice |
-|---|---|
-| API | Fastify + zod (type provider) + @fastify/swagger |
-| DB | PostgreSQL 16 + Prisma (raw SQL only for the outbox relay) |
-| Jobs | BullMQ + Redis, transactional outbox in Postgres, Bull Board |
-| Frontend | Vite + React + TypeScript + TanStack Query + React Router + Mantine |
-| Email | nodemailer → Mailpit (local inbox UI) |
-| Tests | Vitest, `app.inject()`, Testcontainers (Postgres + Redis) |
-| Local / CI | docker compose (postgres, redis, mailpit) / GitHub Actions |
+| Layer      | Choice                                                              |
+| ---------- | ------------------------------------------------------------------- |
+| API        | Fastify + zod (type provider) + @fastify/swagger                    |
+| DB         | PostgreSQL 17 + Prisma (raw SQL only for the outbox relay)          |
+| Jobs       | BullMQ + Redis, transactional outbox in Postgres, Bull Board        |
+| Frontend   | Vite + React + TypeScript + TanStack Query + React Router + Mantine |
+| Email      | nodemailer → Mailpit (local inbox UI)                               |
+| Tests      | Vitest, `app.inject()`, real Postgres + Redis + Mailpit             |
+| Local / CI | docker compose / GitHub Actions service containers (same images)    |
 
 ## Repository layout (npm workspaces)
 
@@ -31,19 +31,19 @@ docs/     assumptions, architecture, decisions, AI log
 
 ## API sketch
 
-| Method | Path | Notes |
-|---|---|---|
-| POST | /customers/identify | `{email}` → name, currency, country, VAT rate, usable coupons |
-| GET | /products?currency= | catalogue with price for that currency (or unavailable) |
-| POST | /orders/quote | price a cart (no side effects), the only place pricing runs = same function as create |
-| POST | /orders | `Idempotency-Key` required. Reserves stock + coupon, sets `expiresAt` |
-| GET | /orders?email= | customer's orders |
-| GET | /orders/:id | details, statuses, payment attempts, notifications, timeline |
-| POST | /orders/:id/payments | `Idempotency-Key`. `{simulate: "success" \| "failure"}` → attempt `processing` |
-| POST | /webhooks/payment-provider | HMAC-signed by mock provider, dedup by eventId |
-| POST | /orders/:id/refund | `Idempotency-Key`. paid → refund_pending |
-| GET | /health, /ready | liveness / readiness |
-| GET | /docs, /admin/queues | Swagger UI, Bull Board |
+| Method | Path                       | Notes                                                                                 |
+| ------ | -------------------------- | ------------------------------------------------------------------------------------- |
+| POST   | /customers/identify        | `{email}` → name, currency, country, VAT rate, usable coupons                         |
+| GET    | /products?currency=        | catalogue with price for that currency (or unavailable)                               |
+| POST   | /orders/quote              | price a cart (no side effects), the only place pricing runs = same function as create |
+| POST   | /orders                    | `Idempotency-Key` required. Reserves stock + coupon, sets `expiresAt`                 |
+| GET    | /orders?email=             | customer's orders                                                                     |
+| GET    | /orders/:id                | details, statuses, payment attempts, notifications, timeline                          |
+| POST   | /orders/:id/payments       | `Idempotency-Key`. `{simulate: "success" \| "failure"}` → attempt `processing`        |
+| POST   | /webhooks/payment-provider | HMAC-signed by mock provider, dedup by eventId                                        |
+| POST   | /orders/:id/refund         | `Idempotency-Key`. paid → refund_pending                                              |
+| GET    | /health, /ready            | liveness / readiness                                                                  |
+| GET    | /docs, /admin/queues       | Swagger UI, Bull Board                                                                |
 
 ## Key flows
 
@@ -67,16 +67,16 @@ docs/     assumptions, architecture, decisions, AI log
 
 ## Schedule (~30 h)
 
-| Day | Work | Status |
-|---|---|---|
-| Thu 3 | Docs (assumptions, plan, AI log), scaffold, docker compose, Prisma schema, seed with edge cases | ✅ |
-| Fri 4 | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅ |
-| Sat 5 | Day off | |
-| Sun 6 | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler | ✅ outbox, expiry; payments done Mon 7; email next |
-| Mon 7 | Payments (moved from Sun), email worker, refunds, GitHub Actions | ✅ payments, email, refunds; CI next |
-| Tue 8 | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline | |
-| Wed 9 | Responsive polish, demo mode, README, architecture diagram, decisions, production readiness | |
-| Thu 10 | Buffer: finish what is left, fresh-clone run-through, final review, submit | |
+| Day    | Work                                                                                               | Status                                             |
+| ------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Thu 3  | Docs (assumptions, plan, AI log), scaffold, docker compose, Prisma schema, seed with edge cases    | ✅                                                 |
+| Fri 4  | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅                                                 |
+| Sat 5  | Day off                                                                                            |                                                    |
+| Sun 6  | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler           | ✅ outbox, expiry; payments done Mon 7; email next |
+| Mon 7  | Payments (moved from Sun), email worker, refunds, GitHub Actions                                   | ✅ payments, email, refunds, CI                    |
+| Tue 8  | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline               |                                                    |
+| Wed 9  | Responsive polish, demo mode, README, architecture diagram, decisions, production readiness        |                                                    |
+| Thu 10 | Buffer: finish what is left, fresh-clone run-through, final review, submit                         |                                                    |
 
 ## Open items
 
@@ -89,5 +89,7 @@ docs/     assumptions, architecture, decisions, AI log
 - Payment attempts stuck in `processing` (provider never answers) block new attempts until the order expires. Production: a reconciliation job that asks the provider.
 - Late confirmations (ASSUMPTIONS #20, option B chosen): if the sweeper cancels an order while its payment is processing, a payment started in time is refunded. Production improvement (option C): the sweeper skips orders with a processing attempt for a short grace period (e.g. 2 minutes past the deadline), so a customer who paid in time always gets the order.
 - Webhook inbox (`ProcessedWebhookEvent`) rows are never deleted: same cleanup job as idempotency keys (keep ≥ the provider's retry window).
+- Cancelling an unpaid order: today the customer simply does not pay and it expires after 10 minutes. Production: a "Cancel" button that runs the expiry code at once, so stock and the coupon are released immediately.
+- Cancelling only the backordered units of a paid order ("keep the 2 desks I got, cancel the 2 still owed"): needs partial refunds per line (ASSUMPTIONS #23 allows full refunds only).
 
 - Seed data: asked the recruiter. Until it arrives, use our own edge-case seed.

@@ -9,7 +9,12 @@
     "abandonedOrdersCount": 0,
     "discountCoupons": [
       { "code": "WELCOME10", "expired": false, "discountPercentage": 10, "category": null },
-      { "code": "FURNITURE20", "expired": false, "discountPercentage": 20, "category": "furniture" },
+      {
+        "code": "FURNITURE20",
+        "expired": false,
+        "discountPercentage": 20,
+        "category": "furniture"
+      },
       { "code": "SUMMER15", "expired": true, "discountPercentage": 15, "category": null }
     ]
   },
