@@ -8,7 +8,7 @@ import type { QueueName } from '../queue/queues.js';
 export const OUTBOX_ROUTES = {
   'payment.requested': { queue: 'payments', jobName: 'provider-charge' }, // see jobs/payments.worker.ts
   'order.paid': { queue: 'notifications', jobName: 'send-order-confirmation' }, // jobs/notifications.worker.ts
-  'refund.requested': { queue: 'payments', jobName: 'provider-refund' },
+  'refund.requested': { queue: 'payments', jobName: 'provider-refund' }, // customer or late-payment refund
 } as const satisfies Record<string, { queue: QueueName; jobName: string }>;
 
 export type OutboxEventType = keyof typeof OUTBOX_ROUTES;

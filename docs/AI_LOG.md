@@ -145,6 +145,13 @@
 
 Also run once by hand with the real API and worker processes: a declined payment, a retry, then a confirmed order with the full timeline. An unsigned webhook was rejected with 401.
 
+### 8. Refunds: two layers against a double refund
+
+- **Task:** Customers can refund a paid order once, even if they click twice or retry.
+- **AI proposed:** The same pattern as payment and expiry: one conditional update `paid → refund_pending`. Of two requests at the same moment, only the first still finds the order `paid`; the second gets 409.
+- **Verification:** A mutation check with a realistic bug, "read the status, then update without a condition", instead of just deleting the condition. Six parallel requests then returned `[202, 500, 500, 500, 500, 500]` and the test failed. The database still held **one** refund: the unique `Refund.orderId` constraint rejected the others.
+- **Decision:** Both layers stay. The conditional update gives the customer a clean 409 and is the real guard. The unique constraint is the backstop, so a future bug produces an error instead of paying money back twice.
+
 <!--
 Template for new entries:
 

@@ -52,7 +52,7 @@ docs/     assumptions, architecture, decisions, AI log
 - **Expiry** (scheduler every 30 s): batch conditional `pending → expired`, release stock + coupon, abandonedOrders++, timeline event.
 - **Outbox relay**: `SELECT … FOR UPDATE SKIP LOCKED LIMIT n` → `queue.add(..., { jobId: event.id })` → mark published. Duplicate relays are absorbed by the jobId.
 - **Email**: Notification(pending) created in the payment transaction → job `send-order-confirmation` → render from the order snapshot → SMTP (Mailpit) with a stable Message-ID → `sent` + timeline event. Retries with exponential backoff (8 attempts ≈ 10 min), then `failed` + timeline event; the order stays paid. `EMAIL_FAILURE_RATE` env var to demo retries.
-- **Refund**: tx `paid → refund_pending` + outbox `refund.requested` → worker → `refunded`.
+- **Refund**: `Idempotency-Key` → tx: conditional `paid → refund_pending` (a second request updates 0 rows → 409) + Refund(`customer_request`, full amount) + outbox `refund.requested` → job `provider-refund` → signed webhook `refund.succeeded` → `refunded`. `Refund.orderId` is unique: a database-level backstop against a second refund.
 
 ## Tests that matter most
 
@@ -73,7 +73,7 @@ docs/     assumptions, architecture, decisions, AI log
 | Fri 4 | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅ |
 | Sat 5 | Day off | |
 | Sun 6 | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler | ✅ outbox, expiry; payments done Mon 7; email next |
-| Mon 7 | Payments (moved from Sun), email worker, refunds, GitHub Actions | ✅ payments, email; refunds + CI next |
+| Mon 7 | Payments (moved from Sun), email worker, refunds, GitHub Actions | ✅ payments, email, refunds; CI next |
 | Tue 8 | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline | |
 | Wed 9 | Responsive polish, demo mode, README, architecture diagram, decisions, production readiness | |
 | Thu 10 | Buffer: finish what is left, fresh-clone run-through, final review, submit | |
