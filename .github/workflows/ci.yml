@@ -1,0 +1,78 @@
+# Runs on every pull request and on pushes to the long-lived branches.
+# Two jobs in parallel: fast static checks, and the full test suite against real services
+# (the same images as docker-compose.yml, so CI tests what runs locally).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [development, main]
+
+# A new push to the same branch cancels the run that is now out of date.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Format, lint, typecheck, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci # also runs `prisma generate` (server postinstall)
+      - run: npx prettier --check .
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build -w web
+
+  test:
+    name: Tests (Postgres, Redis, Mailpit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fena
+          POSTGRES_PASSWORD: fena
+          POSTGRES_DB: fena_orders
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U fena -d fena_orders"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+      mailpit:
+        image: axllent/mailpit:latest
+        ports: ['1025:1025', '8025:8025']
+        options: >-
+          --health-cmd "/mailpit readyz"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      # The tests create and use fena_orders_test (see server/test/test-db.ts).
+      DATABASE_URL: postgresql://fena:fena@localhost:5432/fena_orders
+      REDIS_URL: redis://localhost:6379
+      SMTP_HOST: localhost
+      SMTP_PORT: 1025
+      # Not a secret: only signs webhooks between the test API and the test mock provider.
+      PAYMENT_WEBHOOK_SECRET: ci-only-webhook-secret
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm test
