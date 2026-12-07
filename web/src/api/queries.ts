@@ -8,6 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type {
+  Country,
   CreateOrderRequest,
   Currency,
   CustomerProfile,
@@ -33,7 +34,8 @@ export const queryClient = new QueryClient({
 
 export const keys = {
   customer: (email: string) => ['customer', email] as const,
-  products: (currency: Currency) => ['products', currency] as const,
+  products: (currency: Currency, deliveryCountry: Country) =>
+    ['products', currency, deliveryCountry] as const,
   quote: (request: QuoteRequest) => ['quote', request] as const,
   order: (orderId: string) => ['order', orderId] as const,
   customerOrders: (customerId: string) => ['orders', customerId] as const,
@@ -51,11 +53,12 @@ export function useCustomer(email: string | null) {
   });
 }
 
-export function useProducts(currency: Currency | undefined) {
+/** The catalogue in the customer's currency, with prices including their delivery country's VAT. */
+export function useProducts(currency: Currency, deliveryCountry: Country) {
   return useQuery({
-    queryKey: keys.products(currency ?? 'GBP'),
-    queryFn: () => api<ProductsResponse>(`/products?currency=${currency}`),
-    enabled: currency !== undefined,
+    queryKey: keys.products(currency, deliveryCountry),
+    queryFn: () =>
+      api<ProductsResponse>(`/products?currency=${currency}&deliveryCountry=${deliveryCountry}`),
     select: (data) => data.products,
   });
 }

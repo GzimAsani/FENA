@@ -16,6 +16,7 @@ const product = (over: Partial<Product>): Product => ({
   category: null,
   currency: 'GBP',
   unitPriceMinor: 1000,
+  unitPriceInclVatMinor: 1200,
   inStock: 5,
   backorderAllowed: false,
   availability: 'in_stock',

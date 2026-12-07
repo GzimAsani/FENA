@@ -1,6 +1,7 @@
 // Integration tests: real HTTP requests (via app.inject) through validation, services and Postgres.
 // Data comes from prisma/seed-data; the comments name the seed edge case each test relies on.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Product } from '@fena/shared';
 import type { App } from '../src/app.js';
 import { prisma } from '../src/db.js';
 import { createTestApp, errorCode, postJson, resetData } from './helpers.js';
@@ -48,7 +49,7 @@ describe('GET /products', () => {
     const res = await app.inject({ method: 'GET', url: '/products?currency=EUR' });
     expect(res.statusCode).toBe(200);
     const byId = Object.fromEntries(
-      (res.json() as { products: Array<{ id: string }> }).products.map((p) => [p.id, p]),
+      (res.json() as { products: Product[] }).products.map((p) => [p.id, p]),
     );
 
     expect(byId['prd_001']).toMatchObject({
@@ -66,6 +67,27 @@ describe('GET /products', () => {
       unitPriceMinor: null, // GBP-only product
       availability: 'not_sold_in_currency',
     });
+    // Without a delivery country there is no VAT-inclusive price.
+    expect(byId['prd_001']?.unitPriceInclVatMinor).toBeNull();
+  });
+
+  it('adds the VAT of the delivery country when it is given', async () => {
+    const prices = async (query: string) => {
+      const res = await app.inject({ method: 'GET', url: `/products?${query}` });
+      expect(res.statusCode).toBe(200);
+      const products = (res.json() as { products: Product[] }).products;
+      return Object.fromEntries(products.map((p) => [p.id, p.unitPriceInclVatMinor]));
+    };
+
+    const gb = await prices('currency=GBP&deliveryCountry=GB');
+    const ieInGbp = await prices('currency=GBP&deliveryCountry=IE');
+    expect(gb['prd_008']).toBe(1559); // Ceramic Mug £12.99 + 20%
+    expect(ieInGbp['prd_008']).toBe(1598); // same GBP price + 23% Irish VAT
+    expect(gb['prd_007']).toBeNull(); // not sold in GBP
+    expect(
+      (await app.inject({ method: 'GET', url: '/products?currency=GBP&deliveryCountry=FR' }))
+        .statusCode,
+    ).toBe(400);
   });
 
   it('rejects a missing or unsupported currency', async () => {
@@ -105,8 +127,8 @@ describe('POST /orders/quote: pricing', () => {
     const body = res.json() as { lines: Array<{ quantity: number }>; vatMinor: number };
     expect(body.lines).toHaveLength(1);
     expect(body.lines[0]?.quantity).toBe(3);
-    // One line: VAT on 999 = 199.8 → 200. Three separate lines would give 3 × 67 = 201.
-    expect(body.vatMinor).toBe(200);
+    // VAT per unit: 3 × round(66.6) = 3 × 67. The same as three separate lines would give.
+    expect(body.vatMinor).toBe(201);
   });
 
   it('applies a coupon case-insensitively, before VAT', async () => {

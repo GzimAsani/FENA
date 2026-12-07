@@ -28,13 +28,17 @@ export function ProductCard({ product }: { product: Product }) {
         <Group justify="space-between" align="flex-end" wrap="nowrap">
           <div>
             {product.unitPriceMinor !== null ? (
-              <Text fw={700} size="lg" lh={1.2}>
-                {formatMoney(product.unitPriceMinor, product.currency)}
-                <Text span size="xs" c="dimmed" fw={400}>
-                  {' '}
-                  excl. VAT
+              <>
+                {/* What the customer pays per unit; the VAT-free price is for reference. */}
+                {product.unitPriceInclVatMinor !== null && (
+                  <Text fw={700} size="lg" lh={1.2}>
+                    {formatMoney(product.unitPriceInclVatMinor, product.currency)}
+                  </Text>
+                )}
+                <Text size="xs" c="dimmed">
+                  {formatMoney(product.unitPriceMinor, product.currency)} excl. VAT
                 </Text>
-              </Text>
+              </>
             ) : (
               <Text size="sm" c="dimmed">
                 No {product.currency} price
