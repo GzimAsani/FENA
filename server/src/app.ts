@@ -15,6 +15,8 @@ import { healthRoutes } from './modules/health/health.routes.js';
 import { customerRoutes } from './modules/customers/customers.routes.js';
 import { productRoutes } from './modules/products/products.routes.js';
 import { orderRoutes } from './modules/orders/orders.routes.js';
+import { paymentRoutes } from './modules/payments/payments.routes.js';
+import { webhookRoutes } from './modules/payments/webhooks.routes.js';
 import { registerQueueDashboard } from './queue/dashboard.js';
 import { closeQueues, createQueues } from './queue/queues.js';
 import { createRedisConnection } from './queue/redis.js';
@@ -60,6 +62,8 @@ export async function buildApp(options: { logger?: FastifyServerOptions['logger'
   await app.register(customerRoutes);
   await app.register(productRoutes);
   await app.register(orderRoutes);
+  await app.register(paymentRoutes);
+  await app.register(webhookRoutes);
   await registerQueueDashboard(app, queues);
 
   return app;

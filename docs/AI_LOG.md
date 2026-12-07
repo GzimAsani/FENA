@@ -7,11 +7,11 @@
 
 **Three roles**
 
-| Role                | What I use it for                                                    | Example                                                                                                        |
-| ------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Researcher          | Find gaps in the requirements, compare options, read library sources | [1](#1-requirements-analysis-before-any-code), [2](#2-choosing-the-stack-steering-correcting-and-overruling)   |
-| Implementer         | Focused, reviewable changes, one feature branch at a time            | [4](#4-concurrency-selling-the-last-item-exactly-once), [5](#5-outbox-relay-a-production-hang-found-by-a-test) |
-| Reviewer and tester | Failure scenarios, race tests, and proving tests can fail            | [6](#6-proving-the-tests-can-fail-mutation-checks)                                                             |
+| Role                | What I use it for                                                    | Example                                                                                                          |
+| ------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Researcher          | Find gaps in the requirements, compare options, read library sources | [1](#1-requirements-analysis-before-any-code), [2](#2-choosing-the-stack-steering-correcting-and-overruling)     |
+| Implementer         | Focused, reviewable changes, one feature branch at a time            | [4](#4-concurrency-selling-the-last-item-exactly-once), [5](#5-outbox-relay-a-production-hang-found-by-a-test)   |
+| Reviewer and tester | Failure scenarios, race tests, and proving tests can fail            | [6](#6-proving-the-tests-can-fail-mutation-checks), [7](#7-payments-race-tests-that-passed-for-the-wrong-reason) |
 
 **Working rules I set for the AI.** These are real prompts from the sessions, lightly edited for typos:
 
@@ -28,13 +28,14 @@
 
 ## Where the AI was wrong, and how it was caught
 
-| AI mistake                                                                                                | How it was caught                                            | Outcome                                                                             |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Said Prisma was weak at atomic conditional updates                                                        | The AI corrected its own claim in a follow-up comparison     | `updateMany` with a `where` condition is used for every state change                |
-| Gave Prisma 6 migration steps for Prisma 7 (no automatic `prisma generate`)                               | I hit `Cannot read properties of undefined` while practising | `npm run db:migrate` now runs `generate` too                                        |
-| Amended a commit I had already pushed                                                                     | The branch history tangled when I pulled                     | Rule: check whether a branch is pushed before rewriting history                     |
-| Tried to undo a test change with `git checkout <file>`, which would have discarded other uncommitted work | Blocked by Claude Code's permission system                   | Changes are reverted by editing them back                                           |
-| Assumed BullMQ fails fast when Redis is down                                                              | A test it wrote timed out                                    | 3-second limit per job add ([5](#5-outbox-relay-a-production-hang-found-by-a-test)) |
+| AI mistake                                                                                                | How it was caught                                            | Outcome                                                                                         |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Said Prisma was weak at atomic conditional updates                                                        | The AI corrected its own claim in a follow-up comparison     | `updateMany` with a `where` condition is used for every state change                            |
+| Gave Prisma 6 migration steps for Prisma 7 (no automatic `prisma generate`)                               | I hit `Cannot read properties of undefined` while practising | `npm run db:migrate` now runs `generate` too                                                    |
+| Amended a commit I had already pushed                                                                     | The branch history tangled when I pulled                     | Rule: check whether a branch is pushed before rewriting history                                 |
+| Tried to undo a test change with `git checkout <file>`, which would have discarded other uncommitted work | Blocked by Claude Code's permission system                   | Changes are reverted by editing them back                                                       |
+| Assumed BullMQ fails fast when Redis is down                                                              | A test it wrote timed out                                    | 3-second limit per job add ([5](#5-outbox-relay-a-production-hang-found-by-a-test))             |
+| Wrote payment race tests that passed without really racing                                                | Mutation checks, and counting which side won each race       | Stronger and jittered race tests ([7](#7-payments-race-tests-that-passed-for-the-wrong-reason)) |
 
 ## Selected interactions
 
@@ -111,6 +112,37 @@
 | `paymentStatus = 'pending'` in expiry | Concurrent sweepers: `expected 7 to be 4` | Orders expired twice, stock restocked twice |
 
 - **Also:** Expiry is tested with an injectable "now" (no 10-minute waits), plus one end-to-end test where the real BullMQ schedule expires an order with no API call. That checks the brief's "independent of the browser" requirement automatically.
+
+### 7. Payments: race tests that passed for the wrong reason
+
+- **Task:** Payments with a mock provider and HMAC-signed webhooks. Two rules matter most: a customer is never charged twice, and an order is never both paid and expired.
+- **AI proposed:**
+  - the order row is locked while a payment starts, so only one attempt can run at a time;
+  - each webhook event id is processed once (inbox row in the same transaction);
+  - "paid" is a conditional update (`WHERE paymentStatus = 'pending'`), so whichever of payment and expiry commits first wins;
+  - a payment that succeeds after the order expired is refunded automatically.
+
+  All 29 new tests passed on the first run. That was a reason to check the tests, not to trust them.
+
+- **What went wrong:** The mutation checks found two weak tests.
+  - **Double "Pay" click.** With the row lock removed, the 3-request test still passed in one run. Repeating it showed it caught the bug only 4 times out of 5: the requests did not always overlap.
+  - **Payment vs expiry.** The test checked "either paid or expired, never both" over 6 runs. Counting the outcomes showed expiry won all 24 races in 4 runs, so the "payment wins" branch was never executed. A final assertion (`outcomes.size >= 1`) could never fail.
+- **Decision:**
+  - The double-click test sends 6 parallel requests. Without the lock it now fails 8 times out of 8.
+  - The race test gives each side a random head start of 0–15 ms. Over 24 races the result was 13 paid and 11 expired, all consistent. The always-true assertion was removed.
+  - Each order of events also has its own deterministic test: "expiry first, late payment refunded" and "payment first, the sweep finds nothing".
+- **Verification:** Mutation checks on the final tests:
+
+| Protection removed                      | Test that failed                                   | What would have gone wrong                              |
+| --------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
+| Row lock when a payment starts          | Parallel "Pay" test: `[202, 202, 202]`, 3 attempts | The customer charged two or three times                 |
+| `paymentStatus = 'pending'` on "paid"   | Late-payment test and the jittered race test       | An order both paid and expired; money kept, stock freed |
+| Webhook inbox (event id processed once) | Repeated and simultaneous delivery tests           | A provider retry confirms the order twice               |
+| Signature check                         | 4 signature tests and the provider retry test      | Anyone could post a fake "payment succeeded"            |
+| 5-minute signature age limit            | "Older than 5 minutes" test                        | A captured webhook could be replayed later              |
+| Deadline check when a payment starts    | "Refuses payment after the payment window" test    | Payment accepted after the 10 minutes                   |
+
+Also run once by hand with the real API and worker processes: a declined payment, a retry, then a confirmed order with the full timeline. An unsigned webhook was rejected with 401.
 
 <!--
 Template for new entries:

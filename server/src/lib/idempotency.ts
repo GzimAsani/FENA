@@ -25,7 +25,8 @@ export function hashRequest(body: unknown): string {
   return createHash('sha256').update(canonical).digest('hex');
 }
 
-const isUniqueViolation = (err: unknown) =>
+/** Prisma error P2002: an insert hit a unique constraint (the row already exists). */
+export const isUniqueViolation = (err: unknown) =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
 
 /**

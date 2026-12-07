@@ -173,6 +173,47 @@ export const OrderEvent = z.object({
 });
 export type OrderEvent = z.infer<typeof OrderEvent>;
 
+// ------------------------------------------------------------------ payments
+
+export const PaymentAttemptStatus = z.enum(['processing', 'succeeded', 'failed']);
+export type PaymentAttemptStatus = z.infer<typeof PaymentAttemptStatus>;
+
+/** The demo has no real card form: the customer chooses what the mock provider will answer. */
+export const SimulatedOutcome = z.enum(['success', 'failure']);
+export type SimulatedOutcome = z.infer<typeof SimulatedOutcome>;
+
+export const StartPaymentRequest = z.object({ simulate: SimulatedOutcome });
+export type StartPaymentRequest = z.infer<typeof StartPaymentRequest>;
+
+export const PaymentAttempt = z.object({
+  id: z.uuid(),
+  status: PaymentAttemptStatus,
+  simulatedOutcome: SimulatedOutcome,
+  amountMinor: z.number().int(),
+  currency: Currency,
+  failureReason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  completedAt: z.iso.datetime().nullable(),
+});
+export type PaymentAttempt = z.infer<typeof PaymentAttempt>;
+
+export const RefundStatus = z.enum(['pending', 'succeeded', 'failed']);
+export type RefundStatus = z.infer<typeof RefundStatus>;
+
+export const RefundReason = z.enum(['customer_request', 'late_payment_after_expiry']);
+export type RefundReason = z.infer<typeof RefundReason>;
+
+export const Refund = z.object({
+  id: z.uuid(),
+  status: RefundStatus,
+  reason: RefundReason,
+  amountMinor: z.number().int(),
+  currency: Currency,
+  createdAt: z.iso.datetime(),
+  completedAt: z.iso.datetime().nullable(),
+});
+export type Refund = z.infer<typeof Refund>;
+
 export const Order = z.object({
   id: z.uuid(),
   number: z.number().int().describe('Human-friendly order number'),
@@ -194,6 +235,8 @@ export const Order = z.object({
   refundRequestedAt: z.iso.datetime().nullable(),
   refundedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
+  paymentAttempts: z.array(PaymentAttempt).describe('Oldest first'),
+  refund: Refund.nullable(),
   events: z.array(OrderEvent).describe('Timeline, oldest first'),
 });
 export type Order = z.infer<typeof Order>;
