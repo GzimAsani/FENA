@@ -17,6 +17,8 @@ const Env = z.object({
   EMAIL_FAILURE_RATE: z.coerce.number().min(0).max(1).default(0),
   PAYMENT_PROVIDER_DELAY_MS: z.coerce.number().int().nonnegative().default(1500),
   PAYMENT_WEBHOOK_SECRET: z.string().min(16),
+  /** Where the mock provider (worker) delivers its webhooks: the API's webhook endpoint. */
+  PAYMENT_WEBHOOK_URL: z.url().default('http://localhost:3000/webhooks/payment-provider'),
 });
 
 export const config = Env.parse(process.env);

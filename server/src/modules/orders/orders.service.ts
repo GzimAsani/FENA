@@ -1,5 +1,5 @@
 // Creating and reading orders.
-import type { Order as OrderDto, OrderSummary } from '@fena/shared';
+import type { Order as OrderDto, OrderSummary, RefundReason, SimulatedOutcome } from '@fena/shared';
 import { config } from '../../config.js';
 import type { DbClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -10,6 +10,8 @@ import { prepareOrder, type PrepareOrderInput } from './prepare-order.js';
 const orderInclude = {
   customer: { select: { id: true, name: true, email: true } },
   lines: { orderBy: { productName: 'asc' } },
+  paymentAttempts: { orderBy: { createdAt: 'asc' } },
+  refund: true,
   events: { orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.OrderInclude;
 
@@ -202,6 +204,25 @@ export function toOrderDto(order: OrderWithDetails): OrderDto {
     refundRequestedAt: iso(order.refundRequestedAt),
     refundedAt: iso(order.refundedAt),
     createdAt: order.createdAt.toISOString(),
+    paymentAttempts: order.paymentAttempts.map((a) => ({
+      id: a.id,
+      status: a.status,
+      simulatedOutcome: a.simulatedOutcome as SimulatedOutcome,
+      amountMinor: a.amountMinor,
+      currency: a.currency,
+      failureReason: a.failureReason,
+      createdAt: a.createdAt.toISOString(),
+      completedAt: iso(a.completedAt),
+    })),
+    refund: order.refund && {
+      id: order.refund.id,
+      status: order.refund.status,
+      reason: order.refund.reason as RefundReason,
+      amountMinor: order.refund.amountMinor,
+      currency: order.refund.currency,
+      createdAt: order.refund.createdAt.toISOString(),
+      completedAt: iso(order.refund.completedAt),
+    },
     events: order.events.map((e) => ({
       type: e.type,
       message: e.message,

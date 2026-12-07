@@ -48,7 +48,7 @@ docs/     assumptions, architecture, decisions, AI log
 ## Key flows
 
 - **Create order** (one tx): find customer → price lines → conditional stock decrement per line (sorted by productId to avoid deadlocks) → conditional coupon reserve → insert order + lines → store idempotency response.
-- **Pay**: create PaymentAttempt(processing) → job `provider.charge` → mock provider waits ~1–2 s → sends signed webhook → API verifies signature + timestamp, dedups on eventId → tx: conditional `pending → paid` (and `expiresAt > now`), coupon used, completedOrders++, outbox `order.paid`. If the order already expired → outbox `refund.auto`.
+- **Pay**: lock order row, refuse if not pending / past deadline / attempt in progress → create PaymentAttempt(processing) + outbox `payment.requested` → job `provider-charge` → mock provider waits ~1.5 s → sends signed webhook (same event id on every retry) → API verifies signature + timestamp before body validation, dedups on eventId (inbox row in the same tx) → conditional `pending → paid`, coupon used, completedOrders++, outbox `order.paid`. If the sweeper expired the order first → Refund(`late_payment_after_expiry`) + outbox `refund.requested` → job `provider-refund` → webhook `refund.succeeded`.
 - **Expiry** (scheduler every 30 s): batch conditional `pending → expired`, release stock + coupon, abandonedOrders++, timeline event.
 - **Outbox relay**: `SELECT … FOR UPDATE SKIP LOCKED LIMIT n` → `queue.add(..., { jobId: event.id })` → mark published. Duplicate relays are absorbed by the jobId.
 - **Email**: job → render → send. Retries with exponential backoff (attempts ≈ 8), then `failed`. `EMAIL_FAILURE_RATE` env var to demo retries.
@@ -70,10 +70,10 @@ docs/     assumptions, architecture, decisions, AI log
 | Day | Work | Status |
 |---|---|---|
 | Thu 3 | Docs (assumptions, plan, AI log), scaffold, docker compose, Prisma schema, seed with edge cases | ✅ |
-| Fri 4 | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅ / in progress |
+| Fri 4 | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅ |
 | Sat 5 | Day off | |
-| Sun 6 | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler | |
-| Mon 7 | Refunds, race tests, GitHub Actions; start frontend | |
+| Sun 6 | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler | ✅ outbox, expiry; payments done Mon 7; email next |
+| Mon 7 | Payments (moved from Sun), email worker, refunds, GitHub Actions | in progress |
 | Tue 8 | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline | |
 | Wed 9 | Responsive polish, demo mode, README, architecture diagram, decisions, production readiness | |
 | Thu 10 | Buffer: finish what is left, fresh-clone run-through, final review, submit | |
@@ -85,5 +85,8 @@ docs/     assumptions, architecture, decisions, AI log
 
 - `@prisma/adapter-pg` triggers a `pg` deprecation warning (concurrent `client.query()` inside a transaction). It is harmless on pg 8. Keep `pg` on 8.x until Prisma updates the adapter.
 - Idempotency keys are never deleted yet: add a daily cleanup job (keys older than 24 h) with the worker.
+
+- Payment attempts stuck in `processing` (provider never answers) block new attempts until the order expires. Production: a reconciliation job that asks the provider.
+- Webhook inbox (`ProcessedWebhookEvent`) rows are never deleted: same cleanup job as idempotency keys (keep ≥ the provider's retry window).
 
 - Seed data: asked the recruiter. Until it arrives, use our own edge-case seed.

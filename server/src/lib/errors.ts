@@ -16,6 +16,10 @@ export class AppError extends Error {
 export const unprocessable = (code: string, message: string, details?: Record<string, unknown>) =>
   new AppError(code, 422, message, details);
 
+/** The caller could not prove who it is (e.g. a webhook with a missing or wrong signature). */
+export const unauthorized = (code: string, message: string, details?: Record<string, unknown>) =>
+  new AppError(code, 401, message, details);
+
 export const notFound = (code: string, message: string, details?: Record<string, unknown>) =>
   new AppError(code, 404, message, details);
 
