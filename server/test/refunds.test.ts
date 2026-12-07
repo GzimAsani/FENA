@@ -123,6 +123,43 @@ describe('POST /orders/:orderId/refund', () => {
     expect(after.abandonedOrdersCount).toBe(before.customer.abandonedOrdersCount);
   });
 
+  it('cancels the backordered units, but does not restock units that were in stock', async () => {
+    const placed = await placeOrder(app, {
+      email: 'alice@example.com',
+      items: [
+        { productId: 'prd_001', quantity: 2 }, // oak table: 5 in stock
+        { productId: 'prd_010', quantity: 3 }, // standing desk: 2 in stock, 1 backordered
+      ],
+    });
+    const order = await payOrder(app, (placed.json() as Order).id);
+    expect(await stockOf('prd_010')).toBe(-1); // we owe one desk
+
+    await confirmRefund((await refund(order.id)).json() as Order);
+
+    expect(await stockOf('prd_010')).toBe(0); // no longer owed; the 2 desks in stock stay sold
+    expect(await stockOf('prd_001')).toBe(3);
+    const last = await prisma.orderEvent.findFirstOrThrow({
+      where: { orderId: order.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(last.message).toMatch(/completed\. 1 backordered unit was cancelled\.$/);
+  });
+
+  it('never raises stock above zero when releasing a backorder (stock may have arrived and shipped)', async () => {
+    const placed = await placeOrder(app, {
+      email: 'alice@example.com',
+      items: [{ productId: 'prd_010', quantity: 4 }], // 2 in stock, 2 backordered → -2
+    });
+    const order = await payOrder(app, (placed.json() as Order).id);
+    const requested = (await refund(order.id)).json() as Order;
+    // A supplier delivered one desk in the meantime, which may already be on its way to Alice.
+    await prisma.product.update({ where: { id: 'prd_010' }, data: { inStock: { increment: 1 } } });
+
+    await confirmRefund(requested);
+
+    expect(await stockOf('prd_010')).toBe(0); // only the one desk still owed is released, not 2
+  });
+
   it('replays the same request (same Idempotency-Key) without a second refund', async () => {
     const order = await paidOrder();
     const key = randomUUID();

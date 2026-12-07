@@ -52,7 +52,7 @@ docs/     assumptions, architecture, decisions, AI log
 - **Expiry** (scheduler every 30 s): batch conditional `pending → expired`, release stock + coupon, abandonedOrders++, timeline event.
 - **Outbox relay**: `SELECT … FOR UPDATE SKIP LOCKED LIMIT n` → `queue.add(..., { jobId: event.id })` → mark published. Duplicate relays are absorbed by the jobId.
 - **Email**: Notification(pending) created in the payment transaction → job `send-order-confirmation` → render from the order snapshot → SMTP (Mailpit) with a stable Message-ID → `sent` + timeline event. Retries with exponential backoff (8 attempts ≈ 10 min), then `failed` + timeline event; the order stays paid. `EMAIL_FAILURE_RATE` env var to demo retries.
-- **Refund**: `Idempotency-Key` → tx: conditional `paid → refund_pending` (a second request updates 0 rows → 409) + Refund(`customer_request`, full amount) + outbox `refund.requested` → job `provider-refund` → signed webhook `refund.succeeded` → `refunded`. `Refund.orderId` is unique: a database-level backstop against a second refund.
+- **Refund**: `Idempotency-Key` → tx: conditional `paid → refund_pending` (a second request updates 0 rows → 409) + Refund(`customer_request`, full amount) + outbox `refund.requested` → job `provider-refund` → signed webhook `refund.succeeded` → `refunded`, backordered units released (never above zero stock; ASSUMPTIONS #9). `Refund.orderId` is unique: a database-level backstop against a second refund.
 
 ## Tests that matter most
 

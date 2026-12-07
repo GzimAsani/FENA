@@ -209,17 +209,56 @@ async function onRefundSucceeded(tx: Tx, event: EventOf<'refund.succeeded'>, now
 
   // A refund the customer asked for moves the order to "refunded". An automatic refund of a late
   // payment leaves the order as it is (expired / cancelled): it was never paid.
-  await tx.order.updateMany({
+  const refunded = await tx.order.updateMany({
     where: { id: data.orderId, paymentStatus: 'refund_pending' },
     data: { paymentStatus: 'refunded', status: 'refunded', refundedAt: now },
   });
+  const releasedBackorders = refunded.count === 1 ? await releaseBackorders(tx, data.orderId) : 0;
+
+  const amount = formatMoney(refund.amountMinor, refund.currency);
+  const released =
+    releasedBackorders > 0
+      ? ` ${releasedBackorders} backordered ${releasedBackorders === 1 ? 'unit was' : 'units were'} cancelled.`
+      : '';
   await tx.orderEvent.create({
     data: {
       orderId: data.orderId,
       type: 'refund.succeeded',
-      message: `Refund of ${formatMoney(refund.amountMinor, refund.currency)} completed.`,
-      data: { refundId: refund.id },
+      message: `Refund of ${amount} completed.${released}`,
+      data: { refundId: refund.id, releasedBackorders },
       createdAt: now,
     },
   });
+}
+
+/**
+ * A refunded order's backordered units are no longer owed, so the backorder is reduced
+ * (docs/ASSUMPTIONS.md #9). Units that were in stock are not put back: they may have shipped,
+ * and restocking belongs to a returns process.
+ *
+ * A backorder is only owed while the product's stock is below zero. If stock arrived in the
+ * meantime, the unit may have shipped as well. So the increment stops at zero: it can lower what
+ * we owe, but never create sellable stock that may not exist. The product row is locked while we
+ * read and change it, so a concurrent order cannot slip in between. Returns the units released.
+ */
+async function releaseBackorders(tx: Tx, orderId: string): Promise<number> {
+  const lines = await tx.orderLine.findMany({
+    where: { orderId, backorderedQuantity: { gt: 0 } },
+    select: { productId: true, backorderedQuantity: true },
+    orderBy: { productId: 'asc' }, // same lock order as createOrder and expiry: no deadlocks
+  });
+  let released = 0;
+  for (const line of lines) {
+    const [product] = await tx.$queryRaw<Array<{ inStock: number }>>`
+      SELECT "inStock" FROM "Product" WHERE id = ${line.productId} FOR UPDATE`;
+    const owed = Math.max(-(product?.inStock ?? 0), 0);
+    const release = Math.min(line.backorderedQuantity, owed);
+    if (release === 0) continue;
+    await tx.product.update({
+      where: { id: line.productId },
+      data: { inStock: { increment: release } },
+    });
+    released += release;
+  }
+  return released;
 }
