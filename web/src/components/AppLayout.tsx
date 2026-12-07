@@ -12,7 +12,7 @@ import {
   Text,
 } from '@mantine/core';
 import { useEffect } from 'react';
-import { Link, Navigate, Outlet, useNavigate, useOutletContext } from 'react-router';
+import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import type { CustomerProfile } from '@fena/shared';
 import { ApiError } from '../api/client';
 import { useCustomer } from '../api/queries';
@@ -24,6 +24,7 @@ export function AppLayout() {
   const { email, signOut } = useSession();
   const customer = useCustomer(email);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   // The remembered email no longer matches a customer (e.g. the database was re-seeded).
   const unknownCustomer = customer.error instanceof ApiError && customer.error.status === 404;
@@ -43,21 +44,42 @@ export function AppLayout() {
       <AppShell.Header>
         <Container size="xl" h="100%">
           <Group h="100%" justify="space-between" wrap="nowrap">
-            <Anchor component={Link} to="/shop" underline="never" c="inherit">
-              <Text fw={800} size="lg">
-                Fena Shop
-              </Text>
-            </Anchor>
+            <Group gap="xs" wrap="nowrap">
+              <Anchor component={Link} to="/shop" underline="never" c="inherit" mr="sm">
+                <Text fw={800} size="lg" style={{ whiteSpace: 'nowrap' }}>
+                  Fena Shop
+                </Text>
+              </Anchor>
+              <Button
+                component={Link}
+                to="/shop"
+                size="compact-sm"
+                variant={pathname === '/shop' ? 'light' : 'subtle'}
+              >
+                Shop
+              </Button>
+              <Button
+                component={Link}
+                to="/orders"
+                size="compact-sm"
+                variant={pathname.startsWith('/orders') ? 'light' : 'subtle'}
+              >
+                My orders
+              </Button>
+            </Group>
             {customer.data && (
               <Group gap="sm" wrap="nowrap">
-                <Text size="sm" visibleFrom="xs" truncate>
+                <Text size="sm" visibleFrom="md" truncate>
                   {customer.data.name}
                 </Text>
-                <Badge variant="light" visibleFrom="xs">
+                <Badge variant="light" visibleFrom="md">
                   {customer.data.deliveryCountry} · {customer.data.orderCurrency}
                 </Badge>
-                <Button variant="subtle" size="compact-sm" onClick={switchCustomer}>
-                  Switch customer
+                <Button variant="subtle" color="gray" size="compact-sm" onClick={switchCustomer}>
+                  Switch
+                  <Text span visibleFrom="xs" inherit>
+                    &nbsp;customer
+                  </Text>
                 </Button>
               </Group>
             )}

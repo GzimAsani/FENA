@@ -2,7 +2,7 @@ import { Affix, Box, Button, Center, Grid, Loader, SimpleGrid, Text, Title } fro
 import { useInViewport, useMergedRef } from '@mantine/hooks';
 import { useRef } from 'react';
 import { useCart } from '../cart/CartProvider';
-import { useProducts } from '../api/queries';
+import { useCustomer, useProducts } from '../api/queries';
 import { useCustomerProfile } from '../components/AppLayout';
 import { CartPanel } from '../components/CartPanel';
 import { ErrorState } from '../components/ErrorState';
@@ -12,6 +12,9 @@ import { countryName, formatVatRate } from '../lib/format';
 export function ShopPage() {
   const customer = useCustomerProfile();
   const products = useProducts(customer.orderCurrency);
+  // Opening the shop reloads the coupons too: since the last visit an order may have reserved,
+  // used or (on expiry) released one.
+  useCustomer(customer.email);
   const { cart } = useCart();
   const cartRef = useRef<HTMLDivElement>(null);
   const { ref: cartVisibleRef, inViewport: cartVisible } = useInViewport<HTMLDivElement>();

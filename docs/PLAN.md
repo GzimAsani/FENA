@@ -73,7 +73,7 @@ docs/     assumptions, architecture, decisions, AI log
 | Fri 4  | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅                                                 |
 | Sat 5  | Day off                                                                                            |                                                    |
 | Sun 6  | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler           | ✅ outbox, expiry; payments done Mon 7; email next |
-| Mon 7  | Payments (moved from Sun), email worker, refunds, GitHub Actions                                   | ✅ payments, email, refunds, CI; frontend started  |
+| Mon 7  | Payments (moved from Sun), email worker, refunds, GitHub Actions                                   | ✅ payments, email, refunds, CI, frontend core     |
 | Tue 8  | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline               |                                                    |
 | Wed 9  | Responsive polish, demo mode, README, architecture diagram, decisions, production readiness        |                                                    |
 | Thu 10 | Buffer: finish what is left, fresh-clone run-through, final review, submit                         |                                                    |
