@@ -96,4 +96,10 @@ describe('pollInterval', () => {
     expect(pollInterval(order({ paymentStatus: 'expired' }))).toBe(false);
     expect(pollInterval(order({ paymentStatus: 'refunded' }))).toBe(false);
   });
+
+  it('stops for an expired order even if a payment attempt never got an answer', () => {
+    expect(
+      pollInterval(order({ paymentStatus: 'expired', paymentAttempts: [attempt('processing')] })),
+    ).toBe(false);
+  });
 });

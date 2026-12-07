@@ -195,7 +195,13 @@ async function onChargeFailed(tx: Tx, event: EventOf<'charge.failed'>, now: Date
 async function onRefundSucceeded(tx: Tx, event: EventOf<'refund.succeeded'>, now: Date) {
   const { data } = event;
   const refund = await tx.refund.findUnique({ where: { id: data.refundId } });
-  if (!refund || refund.orderId !== data.orderId || refund.amountMinor !== data.amountMinor) {
+  // Like a charge: the provider must confirm exactly what we asked for.
+  if (
+    !refund ||
+    refund.orderId !== data.orderId ||
+    refund.amountMinor !== data.amountMinor ||
+    refund.currency !== data.currency
+  ) {
     throw unprocessable('UNKNOWN_REFUND', 'The event does not match any refund', {
       refundId: data.refundId,
     });

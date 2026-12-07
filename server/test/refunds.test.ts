@@ -160,6 +160,45 @@ describe('POST /orders/:orderId/refund', () => {
     expect(await stockOf('prd_010')).toBe(0); // only the one desk still owed is released, not 2
   });
 
+  it('completes a refund only for the exact amount and currency requested (422 otherwise)', async () => {
+    const order = await paidOrder();
+    const requested = (await refund(order.id)).json() as Order;
+    const send = (amountMinor: number, currency: 'GBP' | 'EUR') => {
+      const body = JSON.stringify(
+        refundResultEvent({
+          refundId: requested.refund!.id,
+          orderId: order.id,
+          amountMinor,
+          currency,
+        }),
+      );
+      return app.inject({
+        method: 'POST',
+        url: '/webhooks/payment-provider',
+        headers: {
+          'content-type': 'application/json',
+          [SIGNATURE_HEADER]: signWebhook(config.PAYMENT_WEBHOOK_SECRET, body),
+        },
+        payload: body,
+      });
+    };
+    const { amountMinor, currency } = requested.refund!;
+
+    for (const res of [await send(amountMinor - 1, currency), await send(amountMinor, 'EUR')]) {
+      expect(res.statusCode).toBe(422);
+      expect(errorCode(res)).toBe('UNKNOWN_REFUND');
+    }
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+      paymentStatus: 'refund_pending',
+      refundedAt: null,
+    });
+
+    expect((await send(amountMinor, currency)).statusCode).toBe(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus).toBe(
+      'refunded',
+    );
+  });
+
   it('replays the same request (same Idempotency-Key) without a second refund', async () => {
     const order = await paidOrder();
     const key = randomUUID();
