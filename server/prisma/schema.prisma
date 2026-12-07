@@ -45,6 +45,7 @@ enum PaymentStatus {
   pending
   paid
   expired
+  cancelled // by the customer, before paying
   refund_pending
   refunded
 }
@@ -140,6 +141,7 @@ model Order {
   expiresAt         DateTime
   paidAt            DateTime?
   expiredAt         DateTime?
+  cancelledAt       DateTime? // by the customer, before paying
   refundRequestedAt DateTime?
   refundedAt        DateTime?
   createdAt         DateTime  @default(now())

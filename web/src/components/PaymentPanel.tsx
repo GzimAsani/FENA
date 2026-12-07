@@ -14,7 +14,7 @@ import {
 } from '@mantine/core';
 import { useState } from 'react';
 import type { Order, SimulatedOutcome } from '@fena/shared';
-import { useRequestRefund, useStartPayment } from '../api/queries';
+import { useCancelOrder, useRequestRefund, useStartPayment } from '../api/queries';
 import { useIdempotencyKey } from '../hooks/useIdempotencyKey';
 import { useNow } from '../hooks/useNow';
 import { formatMoney, formatWhen } from '../lib/format';
@@ -70,6 +70,15 @@ export function PaymentPanel({ order }: { order: Order }) {
               </Text>
             )}
           </Stack>
+        </Alert>
+      );
+
+    case 'cancelled':
+      return (
+        <Alert color="gray" variant="light" title="Order cancelled">
+          You cancelled this order
+          {order.cancelledAt && ` at ${formatWhen(order.cancelledAt)}`}. The items and coupon were
+          released.
         </Alert>
       );
 
@@ -164,6 +173,7 @@ function PayBox({ order, now }: { order: Order; now: Date }) {
         >
           Pay {formatMoney(order.totalMinor, order.currency)}
         </Button>
+        <CancelOrderButton order={order} />
       </Stack>
     </Paper>
   );
@@ -229,6 +239,49 @@ function RefundButton({ order }: { order: Order }) {
               onClick={() => refund.mutate({ idempotencyKey }, { onSuccess: () => setOpen(false) })}
             >
               Refund {total}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
+  );
+}
+
+/** Changed their mind before paying: release the items and coupon now, not after 10 minutes. */
+function CancelOrderButton({ order }: { order: Order }) {
+  const [open, setOpen] = useState(false);
+  const cancelOrder = useCancelOrder(order.id);
+  const idempotencyKey = useIdempotencyKey(order.id);
+
+  return (
+    <>
+      <Button variant="subtle" color="gray" onClick={() => setOpen(true)}>
+        Cancel order
+      </Button>
+      <Modal opened={open} onClose={() => setOpen(false)} title="Cancel this order?" centered>
+        <Stack gap="sm">
+          <Text size="sm">
+            The items go back on sale
+            {order.coupon && ` and coupon ${order.coupon.code} can be used again`}. This cannot be
+            undone.
+          </Text>
+          {cancelOrder.error && (
+            <Alert color="red" variant="light" p="xs">
+              <Text size="sm">{cancelOrder.error.message}</Text>
+            </Alert>
+          )}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setOpen(false)}>
+              Keep my order
+            </Button>
+            <Button
+              color="red"
+              loading={cancelOrder.isPending}
+              onClick={() =>
+                cancelOrder.mutate({ idempotencyKey }, { onSuccess: () => setOpen(false) })
+              }
+            >
+              Cancel order
             </Button>
           </Group>
         </Stack>

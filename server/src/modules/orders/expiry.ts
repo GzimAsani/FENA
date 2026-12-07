@@ -3,6 +3,7 @@
 // customer or on the browser being open. See docs/ASSUMPTIONS.md #19.
 import type { Logger } from 'pino';
 import type { prisma as PrismaClientInstance } from '../../db.js';
+import { releaseReservations } from './release.js';
 
 type Db = typeof PrismaClientInstance;
 
@@ -27,36 +28,7 @@ export async function expireOrder(db: Db, orderId: string, now: Date): Promise<b
     });
     if (count === 0) return false;
 
-    const order = await tx.order.findUniqueOrThrow({
-      where: { id: orderId },
-      select: {
-        customerId: true,
-        couponId: true,
-        lines: { select: { productId: true, quantity: true } },
-      },
-    });
-
-    // Put the reserved units back (for backorder products this reduces the backorder).
-    // Same product order as in createOrder, so the two cannot deadlock.
-    const lines = [...order.lines].sort((a, b) => a.productId.localeCompare(b.productId));
-    for (const line of lines) {
-      await tx.product.update({
-        where: { id: line.productId },
-        data: { inStock: { increment: line.quantity } },
-      });
-    }
-
-    if (order.couponId) {
-      await tx.discountCoupon.updateMany({
-        where: { id: order.couponId, status: 'reserved' },
-        data: { status: 'available' },
-      });
-    }
-
-    await tx.customer.update({
-      where: { id: order.customerId },
-      data: { abandonedOrdersCount: { increment: 1 } },
-    });
+    await releaseReservations(tx, orderId);
 
     await tx.orderEvent.create({
       data: {

@@ -13,7 +13,14 @@ export type Country = z.infer<typeof Country>;
 export const ProductCategory = z.enum(['furniture', 'electronics']);
 export type ProductCategory = z.infer<typeof ProductCategory>;
 
-export const PaymentStatus = z.enum(['pending', 'paid', 'expired', 'refund_pending', 'refunded']);
+export const PaymentStatus = z.enum([
+  'pending',
+  'paid',
+  'expired',
+  'cancelled', // by the customer, before paying
+  'refund_pending',
+  'refunded',
+]);
 export type PaymentStatus = z.infer<typeof PaymentStatus>;
 
 export const OrderStatus = z.enum(['awaiting_payment', 'confirmed', 'cancelled', 'refunded']);
@@ -274,6 +281,7 @@ export const Order = z.object({
   expiresAt: z.iso.datetime().describe('Unpaid orders expire at this time'),
   paidAt: z.iso.datetime().nullable(),
   expiredAt: z.iso.datetime().nullable(),
+  cancelledAt: z.iso.datetime().nullable(),
   refundRequestedAt: z.iso.datetime().nullable(),
   refundedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),

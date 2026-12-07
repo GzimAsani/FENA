@@ -150,6 +150,11 @@ export const useStartPayment = (orderId: string) =>
       }),
   );
 
+export const useCancelOrder = (orderId: string) =>
+  useOrderAction(orderId, ({ idempotencyKey }: { idempotencyKey: string }) =>
+    api<Order>(`/orders/${orderId}/cancel`, { method: 'POST', idempotencyKey }),
+  );
+
 export const useRequestRefund = (orderId: string) =>
   useOrderAction(orderId, ({ idempotencyKey }: { idempotencyKey: string }) =>
     api<Order>(`/orders/${orderId}/refund`, { method: 'POST', idempotencyKey }),

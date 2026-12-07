@@ -206,6 +206,7 @@ export function toOrderDto(order: OrderWithDetails): OrderDto {
     expiresAt: order.expiresAt.toISOString(),
     paidAt: iso(order.paidAt),
     expiredAt: iso(order.expiredAt),
+    cancelledAt: iso(order.cancelledAt),
     refundRequestedAt: iso(order.refundRequestedAt),
     refundedAt: iso(order.refundedAt),
     createdAt: order.createdAt.toISOString(),
