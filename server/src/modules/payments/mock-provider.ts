@@ -72,3 +72,18 @@ export async function deliverWebhook(event: ProviderEvent, target: WebhookTarget
   const permanent = res.status >= 400 && res.status < 500 && ![408, 429].includes(res.status);
   throw permanent ? new UnrecoverableError(message) : new Error(message);
 }
+
+/**
+ * Asking the provider for a result we never received (reconciliation). A real provider answers
+ * from its own records (e.g. GET /payments/:id), or says it is still working on it (null). The mock
+ * answers from what the customer chose when paying, which is stored on the attempt.
+ */
+export interface ProviderStatusLookup {
+  chargeResult(attempt: ChargeRequest): Promise<ProviderEvent | null>;
+  refundResult(refund: RefundRequest): Promise<ProviderEvent | null>;
+}
+
+export const mockProviderStatus: ProviderStatusLookup = {
+  chargeResult: async (attempt) => chargeResultEvent(attempt),
+  refundResult: async (refund) => refundResultEvent(refund),
+};

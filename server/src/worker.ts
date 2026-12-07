@@ -10,6 +10,7 @@ import { createSmtpMailer, withSimulatedFailures } from './modules/notifications
 import { startOutboxRelay } from './outbox/relay.js';
 import { closeQueues, createQueues } from './queue/queues.js';
 import { createRedisConnection } from './queue/redis.js';
+import { mockProviderStatus } from './modules/payments/mock-provider.js';
 
 const log = logger.child({ process: 'worker' });
 
@@ -28,6 +29,7 @@ const maintenanceWorker = await startMaintenanceWorker({
   queues,
   connection: workerConnection,
   expirySweepEveryMs: config.EXPIRY_SWEEP_INTERVAL_SECONDS * 1000,
+  paymentProvider: mockProviderStatus,
   log: log.child({ component: 'maintenance' }),
 });
 const paymentsWorker = startPaymentsWorker({
