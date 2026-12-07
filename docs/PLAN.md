@@ -51,7 +51,7 @@ docs/     assumptions, architecture, decisions, AI log
 - **Pay**: lock order row, refuse if not pending / past deadline / attempt in progress → create PaymentAttempt(processing) + outbox `payment.requested` → job `provider-charge` → mock provider waits ~1.5 s → sends signed webhook (same event id on every retry) → API verifies signature + timestamp before body validation, dedups on eventId (inbox row in the same tx) → conditional `pending → paid`, coupon used, completedOrders++, outbox `order.paid`. If the sweeper expired the order first → Refund(`late_payment_after_expiry`) + outbox `refund.requested` → job `provider-refund` → webhook `refund.succeeded`.
 - **Expiry** (scheduler every 30 s): batch conditional `pending → expired`, release stock + coupon, abandonedOrders++, timeline event.
 - **Outbox relay**: `SELECT … FOR UPDATE SKIP LOCKED LIMIT n` → `queue.add(..., { jobId: event.id })` → mark published. Duplicate relays are absorbed by the jobId.
-- **Email**: job → render → send. Retries with exponential backoff (attempts ≈ 8), then `failed`. `EMAIL_FAILURE_RATE` env var to demo retries.
+- **Email**: Notification(pending) created in the payment transaction → job `send-order-confirmation` → render from the order snapshot → SMTP (Mailpit) with a stable Message-ID → `sent` + timeline event. Retries with exponential backoff (8 attempts ≈ 10 min), then `failed` + timeline event; the order stays paid. `EMAIL_FAILURE_RATE` env var to demo retries.
 - **Refund**: tx `paid → refund_pending` + outbox `refund.requested` → worker → `refunded`.
 
 ## Tests that matter most
@@ -73,7 +73,7 @@ docs/     assumptions, architecture, decisions, AI log
 | Fri 4 | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅ |
 | Sat 5 | Day off | |
 | Sun 6 | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler | ✅ outbox, expiry; payments done Mon 7; email next |
-| Mon 7 | Payments (moved from Sun), email worker, refunds, GitHub Actions | in progress |
+| Mon 7 | Payments (moved from Sun), email worker, refunds, GitHub Actions | ✅ payments, email; refunds + CI next |
 | Tue 8 | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline | |
 | Wed 9 | Responsive polish, demo mode, README, architecture diagram, decisions, production readiness | |
 | Thu 10 | Buffer: finish what is left, fresh-clone run-through, final review, submit | |
@@ -87,6 +87,7 @@ docs/     assumptions, architecture, decisions, AI log
 - Idempotency keys are never deleted yet: add a daily cleanup job (keys older than 24 h) with the worker.
 
 - Payment attempts stuck in `processing` (provider never answers) block new attempts until the order expires. Production: a reconciliation job that asks the provider.
+- Late confirmations (ASSUMPTIONS #20, option B chosen): if the sweeper cancels an order while its payment is processing, a payment started in time is refunded. Production improvement (option C): the sweeper skips orders with a processing attempt for a short grace period (e.g. 2 minutes past the deadline), so a customer who paid in time always gets the order.
 - Webhook inbox (`ProcessedWebhookEvent`) rows are never deleted: same cleanup job as idempotency keys (keep ≥ the provider's retry window).
 
 - Seed data: asked the recruiter. Until it arrives, use our own edge-case seed.

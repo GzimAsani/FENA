@@ -214,6 +214,23 @@ export const Refund = z.object({
 });
 export type Refund = z.infer<typeof Refund>;
 
+// ------------------------------------------------------------------ notifications
+
+export const NotificationType = z.enum(['order_confirmation']);
+export type NotificationType = z.infer<typeof NotificationType>;
+
+export const NotificationStatus = z.enum(['pending', 'sent', 'failed']);
+export type NotificationStatus = z.infer<typeof NotificationStatus>;
+
+/** Customer emails about the order. Errors stay internal (logs, Bull Board). */
+export const Notification = z.object({
+  type: NotificationType,
+  status: NotificationStatus,
+  attempts: z.number().int().describe('Send attempts so far (retries included)'),
+  sentAt: z.iso.datetime().nullable(),
+});
+export type Notification = z.infer<typeof Notification>;
+
 export const Order = z.object({
   id: z.uuid(),
   number: z.number().int().describe('Human-friendly order number'),
@@ -237,6 +254,7 @@ export const Order = z.object({
   createdAt: z.iso.datetime(),
   paymentAttempts: z.array(PaymentAttempt).describe('Oldest first'),
   refund: Refund.nullable(),
+  notifications: z.array(Notification),
   events: z.array(OrderEvent).describe('Timeline, oldest first'),
 });
 export type Order = z.infer<typeof Order>;

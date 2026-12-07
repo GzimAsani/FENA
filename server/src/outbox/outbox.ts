@@ -7,7 +7,7 @@ import type { QueueName } from '../queue/queues.js';
 /** Which queue and job name each outbox event type becomes. */
 export const OUTBOX_ROUTES = {
   'payment.requested': { queue: 'payments', jobName: 'provider-charge' }, // see jobs/payments.worker.ts
-  'order.paid': { queue: 'notifications', jobName: 'send-order-confirmation' },
+  'order.paid': { queue: 'notifications', jobName: 'send-order-confirmation' }, // jobs/notifications.worker.ts
   'refund.requested': { queue: 'payments', jobName: 'provider-refund' },
 } as const satisfies Record<string, { queue: QueueName; jobName: string }>;
 

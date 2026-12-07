@@ -1,5 +1,11 @@
 // Creating and reading orders.
-import type { Order as OrderDto, OrderSummary, RefundReason, SimulatedOutcome } from '@fena/shared';
+import type {
+  NotificationType,
+  Order as OrderDto,
+  OrderSummary,
+  RefundReason,
+  SimulatedOutcome,
+} from '@fena/shared';
 import { config } from '../../config.js';
 import type { DbClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -12,6 +18,7 @@ const orderInclude = {
   lines: { orderBy: { productName: 'asc' } },
   paymentAttempts: { orderBy: { createdAt: 'asc' } },
   refund: true,
+  notifications: { orderBy: { createdAt: 'asc' } },
   events: { orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.OrderInclude;
 
@@ -223,6 +230,12 @@ export function toOrderDto(order: OrderWithDetails): OrderDto {
       createdAt: order.refund.createdAt.toISOString(),
       completedAt: iso(order.refund.completedAt),
     },
+    notifications: order.notifications.map((n) => ({
+      type: n.type as NotificationType,
+      status: n.status,
+      attempts: n.attempts,
+      sentAt: iso(n.sentAt),
+    })),
     events: order.events.map((e) => ({
       type: e.type,
       message: e.message,

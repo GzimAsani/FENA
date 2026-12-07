@@ -131,6 +131,7 @@
   - The double-click test sends 6 parallel requests. Without the lock it now fails 8 times out of 8.
   - The race test gives each side a random head start of 0–15 ms. Over 24 races the result was 13 paid and 11 expired, all consistent. The always-true assertion was removed.
   - Each order of events also has its own deterministic test: "expiry first, late payment refunded" and "payment first, the sweep finds nothing".
+  - **A product rule changed during review.** The plan said a confirmation arriving after the deadline is always refunded. The AI pointed out that this refunds a customer who clicked "Pay" at 9:59:59 only because the provider took two seconds. I chose: a payment started in time counts if the order is still waiting; otherwise it is refunded automatically. A fairer option (hold the reservation while a payment is processing) is documented as a production improvement, not built, to protect the schedule.
 - **Verification:** Mutation checks on the final tests:
 
 | Protection removed                      | Test that failed                                   | What would have gone wrong                              |
