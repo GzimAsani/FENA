@@ -40,6 +40,15 @@ export const ErrorResponse = z.object({
 });
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
+// ------------------------------------------------------------------ formatting
+
+/** Money is stored in minor units (pence, cents). One formatter for the shop, the API and emails. */
+export const formatMoney = (minor: number, currency: string) =>
+  new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(minor / 100);
+
+/** 2000 basis points → "20%". */
+export const formatVatRate = (bps: number) => `${bps / 100}%`;
+
 // ------------------------------------------------------------------ customers
 
 export const IdentifyRequest = z.object({ email: Email });
@@ -92,6 +101,9 @@ export const Product = z.object({
     .nullable()
     .describe('Excl. VAT; null when not sold in this currency'),
   inStock: z.number().int().describe('Units available now (never negative)'),
+  backorderAllowed: z
+    .boolean()
+    .describe('More than inStock can be ordered; the extra units ship later'),
   availability: ProductAvailability,
 });
 export type Product = z.infer<typeof Product>;

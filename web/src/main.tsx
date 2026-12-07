@@ -1,19 +1,41 @@
 import '@mantine/core/styles.css';
+import { createTheme, MantineProvider } from '@mantine/core';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MantineProvider, Container, Title, Text } from '@mantine/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { queryClient } from './api/queries';
+import { AppLayout } from './components/AppLayout';
+import { IdentifyPage } from './pages/IdentifyPage';
+import { OrderPage } from './pages/OrderPage';
+import { ShopPage } from './pages/ShopPage';
+import { SessionProvider } from './session/session';
 
-const queryClient = new QueryClient();
+const theme = createTheme({
+  primaryColor: 'teal',
+  defaultRadius: 'md',
+});
+
+const router = createBrowserRouter([
+  { path: '/', element: <IdentifyPage /> },
+  {
+    // Pages for an identified customer.
+    element: <AppLayout />,
+    children: [
+      { path: '/shop', element: <ShopPage /> },
+      { path: '/orders/:orderId', element: <OrderPage /> },
+    ],
+  },
+  { path: '*', element: <Navigate to="/" replace /> },
+]);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MantineProvider>
+    <MantineProvider theme={theme}>
       <QueryClientProvider client={queryClient}>
-        <Container py="xl">
-          <Title>Fena Shop</Title>
-          <Text c="dimmed">Orders module: scaffold is running.</Text>
-        </Container>
+        <SessionProvider>
+          <RouterProvider router={router} />
+        </SessionProvider>
       </QueryClientProvider>
     </MantineProvider>
   </StrictMode>,

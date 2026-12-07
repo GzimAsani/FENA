@@ -6,6 +6,7 @@ import type {
   RefundReason,
   SimulatedOutcome,
 } from '@fena/shared';
+import { formatMoney } from '@fena/shared';
 import { config } from '../../config.js';
 import type { DbClient } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -23,9 +24,6 @@ const orderInclude = {
 } satisfies Prisma.OrderInclude;
 
 type OrderWithDetails = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
-
-export const formatMoney = (minor: number, currency: string) =>
-  new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(minor / 100);
 
 /**
  * Creates an order inside the caller's transaction (see withIdempotency):

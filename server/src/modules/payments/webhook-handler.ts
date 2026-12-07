@@ -1,12 +1,12 @@
 // Applying a (verified) provider webhook to our data. Called by webhooks.routes.ts after the
 // signature check.
+import { formatMoney } from '@fena/shared';
 import type { prisma as PrismaClientInstance } from '../../db.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { unprocessable } from '../../lib/errors.js';
 import { isUniqueViolation } from '../../lib/idempotency.js';
 import { addOutboxEvent } from '../../outbox/outbox.js';
 import { ORDER_CONFIRMATION } from '../notifications/notifications.service.js';
-import { formatMoney } from '../orders/orders.service.js';
 import type { ProviderEvent } from './provider-events.js';
 
 type Db = typeof PrismaClientInstance;

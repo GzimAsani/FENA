@@ -1,9 +1,9 @@
 // Starting a payment. The result arrives later, by webhook (see webhook-handler.ts).
-import type { Order as OrderDto, SimulatedOutcome } from '@fena/shared';
+import { formatMoney, type Order as OrderDto, type SimulatedOutcome } from '@fena/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { addOutboxEvent } from '../../outbox/outbox.js';
-import { formatMoney, getOrder } from '../orders/orders.service.js';
+import { getOrder } from '../orders/orders.service.js';
 
 /**
  * Creates a payment attempt and asks the provider to charge (through the outbox), inside the
