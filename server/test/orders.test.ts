@@ -105,6 +105,18 @@ describe('POST /orders', () => {
     expect(await prisma.order.count()).toBe(0);
   });
 
+  it('cannot be created for an email that belongs to no customer (422)', async () => {
+    const res = await placeOrder(app, {
+      email: 'nobody@example.com',
+      items: [{ productId: 'prd_001', quantity: 1 }],
+    });
+
+    expect(res.statusCode).toBe(422);
+    expect(errorCode(res)).toBe('CUSTOMER_NOT_FOUND');
+    expect(await stockOf('prd_001')).toBe(5); // nothing reserved
+    expect(await prisma.order.count()).toBe(0);
+  });
+
   it('requires an Idempotency-Key header', async () => {
     const res = await postJson(app, '/orders', {
       email: alice,

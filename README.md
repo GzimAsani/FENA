@@ -73,7 +73,7 @@ Every step is recorded in the order's timeline ("What happened").
 ### Proposed production architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
   Browser["Customer browser<br/>React app"]
   CDN["CDN<br/>static web app"]
   LB["Load balancer<br/>TLS"]
@@ -204,7 +204,7 @@ The tests focus on where an orders system loses money or trust: prices, concurre
 - **Integration** against real PostgreSQL and Redis: two customers buying the last item, the same coupon in two orders, idempotent retries, payment vs expiry races, duplicate and forged webhooks, late payments, email retries and final failure, refunds, backorders.
 - **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
 
-**Server: 136 tests. Web: 17 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build and all tests on every pull request ([workflow](.github/workflows/ci.yml)).
+**Server: 137 tests. Web: 17 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build and all tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Production readiness
 
