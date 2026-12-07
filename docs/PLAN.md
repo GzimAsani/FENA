@@ -94,6 +94,27 @@ With the features complete, the work was reviewed one question at a time, each w
 | Assumptions contradicted by implementation                         | Listing orders by customer id re-decided for production (`GET /me/orders`); PLAN and ASSUMPTIONS corrected                                               |
 | What the simulations prove                                         | Production list extended: idempotency keys on outbound provider calls, 3-D Secure, refund failures                                                       |
 
+## Improvements after the external review (Tue 8 – Wed 9)
+
+An external review rated the submission 8.5/10 and named four improvements. Ahead of schedule, these are worked through in order, one PR each:
+
+| #   | Improvement                                                                                                                                                                     | Why                                                                    | Status                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------- |
+| 1   | **Browser end-to-end tests in CI** (Playwright): the README tour, expiry, phone layout                                                                                          | Review point 2: no automated test across UI, API and polling           | ✅ PR #20 (also found and fixed a phone cart bug) |
+| 2   | **Operational recovery:** a reconciliation job for payment attempts stuck in `processing`; retention jobs for idempotency keys, processed webhook ids and published outbox rows | Review point 3; Known limitations                                      | ✅ This PR                                        |
+| 3   | **Pre-production blockers** in the README, identity first, with the ownership-check design                                                                                      | Review point 1: treat identity as a hard blocker                       |                                                   |
+| 4   | **Cancel an unpaid order early:** reuses the expiry code, so stock and coupon are released at once                                                                              | Brief 7.5 ("perform available order-related actions"); ASSUMPTIONS #27 |                                                   |
+| 5   | **Smaller frontend bundle:** measure, load pages lazily, split large libraries into cacheable files, keep zod out of the browser if it is large                                 | One 676 kB file; every build warns above 500 kB                        |                                                   |
+
+Review point 4 (stale PLAN) was fixed in PR #19.
+
+**Deliberately not done:**
+
+- **Refund failures:** needs a product decision first (does the order return to "paid"? can the customer retry? who contacts them?). ASSUMPTIONS #23 states the production behaviour.
+- **Authentication:** out of scope in the brief; an email-only login would add no real security. Documented as pre-production blocker #1 instead.
+- **Push updates instead of polling:** SSE or WebSockets across several API instances need a fan-out channel and reconnect handling; polling every 1–5 s while something is in flight is enough here.
+- **Overriding the `npm audit` finding:** the advisory is inside the Prisma CLI, which pins the version; forcing a newer one broke Prisma. Fixed by a Prisma update.
+
 ## Release checklist (Thu 10)
 
 - [ ] Final branches merged into `development`; CI green.
@@ -112,14 +133,13 @@ With the features complete, the work was reviewed one question at a time, each w
 
 **Operations**
 
-- **Housekeeping jobs:** delete idempotency keys after 24 h, processed webhook ids after the provider's retry window, published outbox rows after a few days. Revisit: before the tables grow (a daily job in the worker).
-- **Reconciliation:** payment attempts stuck in `processing` block new attempts until the order expires. Revisit: with a real provider (ask it for the status of attempts older than a few minutes).
+- **Reconciliation and retention** are implemented (improvement 2). Revisit: switch reconciliation from the mock to the real provider's status API; review the retention periods with legal and finance.
 - **Alerts:** outbox rows waiting too long or past 20 attempts, failed jobs, emails marked failed, webhook rejections.
 
 **Product (PM)**
 
 - **Late confirmations** (ASSUMPTIONS #20, option B). Option C: the sweeper skips orders with a processing attempt for a short grace period, so a customer who paid in time always gets the order.
-- **Cancel an unpaid order early**, and **cancel only the backordered units** of a paid order (needs partial refunds) (ASSUMPTIONS #27).
+- **Cancel an unpaid order early** (→ improvement 4), and **cancel only the backordered units** of a paid order (needs partial refunds) (ASSUMPTIONS #27).
 - **Delivery costs** and **limits on unpaid orders holding stock** (ASSUMPTIONS #25, #26).
 
 **Architecture**
@@ -129,7 +149,7 @@ With the features complete, the work was reviewed one question at a time, each w
 **Technical debt**
 
 - `@prisma/adapter-pg` triggers a harmless `pg` deprecation warning; keep `pg` on 8.x until Prisma updates the adapter.
-- The frontend is one ~200 kB (gzip) bundle; load pages lazily when it grows.
+- The frontend is one ~200 kB (gzip) bundle (→ improvement 5).
 - `npm audit` reports an advisory in `effect`, used only by the Prisma CLI; fixed by a Prisma update.
 
 **Decided**

@@ -5,6 +5,7 @@ import { prisma } from '../src/db.js';
 import { startMaintenanceWorker } from '../src/jobs/maintenance.worker.js';
 import { logger } from '../src/lib/logger.js';
 import { expireUnpaidOrders } from '../src/modules/orders/expiry.js';
+import { mockProviderStatus } from '../src/modules/payments/mock-provider.js';
 import { closeQueues, createQueues, type Queues } from '../src/queue/queues.js';
 import { createRedisConnection } from '../src/queue/redis.js';
 import { createTestApp, placeOrder, resetData } from './helpers.js';
@@ -155,6 +156,7 @@ describe('scheduled expiry in the worker (end to end)', () => {
       queues,
       connection: workerRedis,
       expirySweepEveryMs: 200,
+      paymentProvider: mockProviderStatus,
       log: logger,
     });
     try {
@@ -166,6 +168,14 @@ describe('scheduled expiry in the worker (end to end)', () => {
         )
         .toBe('expired');
       expect(await stockOf('prd_003')).toBe(1); // the bookshelf is for sale again
+
+      // The worker also schedules reconciliation (every minute) and retention (daily).
+      const schedulers = await queues.maintenance.getJobSchedulers();
+      expect(schedulers.map((s) => s.key).sort()).toEqual([
+        'delete-expired-records',
+        'expire-unpaid-orders',
+        'reconcile-provider-results',
+      ]);
     } finally {
       await worker.close();
     }
