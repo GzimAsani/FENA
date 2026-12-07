@@ -1,4 +1,5 @@
-// An unpaid order expires without the customer doing anything, and gives its stock and coupon back.
+// Unpaid orders end without payment: they expire on their own, or the customer cancels them.
+// Either way the stock and the coupon come back.
 import { expect, test } from '@playwright/test';
 import {
   addToCart,
@@ -31,4 +32,24 @@ test('an unpaid order expires and releases its stock and coupon', async ({ page 
   await addToCart(page, 'Ceramic Mug');
   await page.getByLabel('Coupon').first().click();
   await expect(page.getByRole('option', { name: /^LOYAL50/ })).toBeEnabled();
+});
+
+test('a customer cancels an unpaid order and the last item is for sale again', async ({ page }) => {
+  await identifyAs(page, 'Conor Byrne');
+  await expect(productCard(page, 'Walnut Bookshelf')).toContainText('Only 1 left');
+
+  await addToCart(page, 'Walnut Bookshelf');
+  const orderId = await placeOrder(page);
+
+  // While the order holds it, nobody else can buy the bookshelf.
+  await page.getByRole('link', { name: 'Shop', exact: true }).click();
+  await expect(productCard(page, 'Walnut Bookshelf')).toContainText('Out of stock');
+
+  await page.goto(`/orders/${orderId}`);
+  await page.getByRole('button', { name: 'Cancel order' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
+  await expect(page.getByText('Order cancelled', { exact: true })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Shop', exact: true }).click();
+  await expect(productCard(page, 'Walnut Bookshelf')).toContainText('Only 1 left');
 });

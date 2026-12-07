@@ -12,6 +12,7 @@ import {
 } from '@fena/shared';
 import { prisma } from '../../db.js';
 import { withIdempotency } from '../../lib/idempotency.js';
+import { cancelOrder } from './cancel.js';
 import { createOrder, getOrder, listCustomerOrders } from './orders.service.js';
 import { prepareOrder } from './prepare-order.js';
 
@@ -57,6 +58,37 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
       // Only successful results are stored, so an original and a replay are both 201.
       return reply
         .code(201)
+        .header('idempotent-replayed', String(result.replayed))
+        .send(result.body);
+    },
+  );
+
+  app.post(
+    '/orders/:orderId/cancel',
+    {
+      schema: {
+        tags: ['orders'],
+        summary: 'Cancel an order that is awaiting payment',
+        description:
+          'Requires an Idempotency-Key header and no body. Releases the stock and the coupon at ' +
+          'once. 409 ORDER_NOT_CANCELLABLE unless the order awaits payment; 409 ' +
+          'PAYMENT_IN_PROGRESS while a payment is being processed.',
+        headers: IdempotencyHeaders,
+        params: OrderIdParams,
+        response: { 200: Order, 400: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse },
+      },
+    },
+    async (req, reply) => {
+      const { orderId } = req.params;
+      const result = await withIdempotency({
+        db: prisma,
+        scope: `POST /orders/${orderId}/cancel`,
+        key: req.headers['idempotency-key'],
+        requestBody: {}, // no body: the key alone identifies the request
+        work: async (tx) => ({ statusCode: 200, body: await cancelOrder(tx, orderId) }),
+      });
+      return reply
+        .code(200)
         .header('idempotent-replayed', String(result.replayed))
         .send(result.body);
     },

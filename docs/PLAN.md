@@ -101,9 +101,9 @@ An external review rated the submission 8.5/10 and named four improvements. Ahea
 | #   | Improvement                                                                                                                                                                     | Why                                                                    | Status                                            |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------- |
 | 1   | **Browser end-to-end tests in CI** (Playwright): the README tour, expiry, phone layout                                                                                          | Review point 2: no automated test across UI, API and polling           | ✅ PR #20 (also found and fixed a phone cart bug) |
-| 2   | **Operational recovery:** a reconciliation job for payment attempts stuck in `processing`; retention jobs for idempotency keys, processed webhook ids and published outbox rows | Review point 3; Known limitations                                      | ✅ This PR                                        |
-| 3   | **Pre-production blockers** in the README, identity first, with the ownership-check design                                                                                      | Review point 1: treat identity as a hard blocker                       |                                                   |
-| 4   | **Cancel an unpaid order early:** reuses the expiry code, so stock and coupon are released at once                                                                              | Brief 7.5 ("perform available order-related actions"); ASSUMPTIONS #27 |                                                   |
+| 2   | **Operational recovery:** a reconciliation job for payment attempts stuck in `processing`; retention jobs for idempotency keys, processed webhook ids and published outbox rows | Review point 3; Known limitations                                      | ✅ PR #21                                         |
+| 3   | **Pre-production blockers** in the README, identity first, with the ownership-check design                                                                                      | Review point 1: treat identity as a hard blocker                       | ✅ This PR                                        |
+| 4   | **Cancel an unpaid order early:** reuses the expiry code, so stock and coupon are released at once                                                                              | Brief 7.5 ("perform available order-related actions"); ASSUMPTIONS #27 | ✅ This PR                                        |
 | 5   | **Smaller frontend bundle:** measure, load pages lazily, split large libraries into cacheable files, keep zod out of the browser if it is large                                 | One 676 kB file; every build warns above 500 kB                        |                                                   |
 
 Review point 4 (stale PLAN) was fixed in PR #19.
@@ -139,7 +139,7 @@ Review point 4 (stale PLAN) was fixed in PR #19.
 **Product (PM)**
 
 - **Late confirmations** (ASSUMPTIONS #20, option B). Option C: the sweeper skips orders with a processing attempt for a short grace period, so a customer who paid in time always gets the order.
-- **Cancel an unpaid order early** (→ improvement 4), and **cancel only the backordered units** of a paid order (needs partial refunds) (ASSUMPTIONS #27).
+- **Cancel only the backordered units** of a paid order (needs partial refunds) (ASSUMPTIONS #27). Cancelling a whole unpaid order is done (improvement 4).
 - **Delivery costs** and **limits on unpaid orders holding stock** (ASSUMPTIONS #25, #26).
 
 **Architecture**

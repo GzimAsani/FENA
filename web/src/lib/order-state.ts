@@ -9,7 +9,8 @@ export type PaymentView =
   | 'paid'
   | 'refund_pending'
   | 'refunded'
-  | 'expired';
+  | 'expired'
+  | 'cancelled';
 
 export const lastAttempt = (order: Order): PaymentAttempt | undefined =>
   order.paymentAttempts.at(-1);
@@ -20,6 +21,7 @@ export function paymentView(order: Order, now: Date): PaymentView {
     case 'refund_pending':
     case 'refunded':
     case 'expired':
+    case 'cancelled':
       return order.paymentStatus;
     case 'pending':
       // A payment started in time may still succeed after the deadline (docs/ASSUMPTIONS.md #20).

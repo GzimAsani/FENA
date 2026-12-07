@@ -33,6 +33,7 @@ const order = (over: Partial<Order> = {}): Order => ({
   expiresAt: '2026-12-08T10:10:00Z', // 5 minutes after `now`
   paidAt: null,
   expiredAt: null,
+  cancelledAt: null,
   refundRequestedAt: null,
   refundedAt: null,
   createdAt: '2026-12-08T10:00:00Z',
@@ -65,6 +66,7 @@ describe('paymentView', () => {
     expect(paymentView(order({ paymentStatus: 'paid' }), now)).toBe('paid');
     expect(paymentView(order({ paymentStatus: 'expired' }), now)).toBe('expired');
     expect(paymentView(order({ paymentStatus: 'refunded' }), now)).toBe('refunded');
+    expect(paymentView(order({ paymentStatus: 'cancelled' }), now)).toBe('cancelled');
   });
 });
 
@@ -95,6 +97,7 @@ describe('pollInterval', () => {
     expect(pollInterval(order())).toBe(5000);
     expect(pollInterval(order({ paymentStatus: 'expired' }))).toBe(false);
     expect(pollInterval(order({ paymentStatus: 'refunded' }))).toBe(false);
+    expect(pollInterval(order({ paymentStatus: 'cancelled' }))).toBe(false);
   });
 
   it('stops for an expired order even if a payment attempt never got an answer', () => {

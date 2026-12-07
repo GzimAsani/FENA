@@ -64,7 +64,7 @@ The start screen offers the five seed customers. Each one shows a different rule
 4. **Pay with "Card declined"**, then with **"Card approved"**. The mock provider answers after about 1.5 seconds with a signed webhook; the page updates on its own.
 5. **Open Mailpit**: the confirmation email arrives. `.env.example` sets `EMAIL_FAILURE_RATE=0.3`, so about one send in three fails first; the timeline shows the retries.
 6. **Request a refund.** The order becomes `refunded` when the provider confirms. The coupon is not given back; backordered units are cancelled.
-7. **Place another order and don't pay.** It expires: stock and coupon go back to the shop, and the customer's abandoned-orders counter goes up.
+7. **Place another order and don't pay.** It expires: stock and coupon go back to the shop, and the customer's abandoned-orders counter goes up. Or press **Cancel order** to release them at once.
 
 Every step is recorded in the order's timeline ("What happened").
 
@@ -177,6 +177,7 @@ Every business rule the brief left open (coupons, stock reservation, expiry, lat
 | Two customers buy the last item               | One atomic `UPDATE … WHERE inStock >= quantity`: exactly one wins. Same pattern for coupons.                                                                                                                                      |
 | A double click or a retried request           | `Idempotency-Key` on create order, pay and refund: a retry returns the first response; the same key with a different body is refused.                                                                                             |
 | Paid twice, or paid and expired at once       | Row lock when a payment starts; conditional `pending → paid` / `pending → expired`: whichever commits first wins.                                                                                                                 |
+| Cancel, pay and expiry at the same moment     | Cancel locks the order row like "Pay", and is refused while a payment is in progress; expiry is conditional on `pending`. One of them wins; stock and coupon are released once.                                                   |
 | A fake, replayed or wrong "payment succeeded" | HMAC-SHA256 signature over the raw body and a timestamp (5-minute window); each event id is processed once (inbox table); the amount and currency must match what was charged or refunded.                                        |
 | A crash between "save" and "send the email"   | Transactional outbox; job id = outbox id, so the email is queued once even if the relay crashes and retries.                                                                                                                      |
 | Email provider down                           | 8 attempts with exponential backoff (about 10 minutes). The order stays paid. After that the job stays in Bull Board's failed list for 7 days, and "Retry" there gives it one more try.                                           |
@@ -187,8 +188,8 @@ Every business rule the brief left open (coupons, stock reservation, expiry, lat
 
 ## Known limitations
 
-- **No authentication or authorisation.** The email identifies the customer, as the brief allows ([assumption #1](docs/ASSUMPTIONS.md)). So every order endpoint trusts the caller: anyone can list a customer's orders by customer id (the seed ids are sequential, e.g. `cus_001`), and anyone who knows an order id can pay or **refund** it. Production needs the customer from a login session and an ownership check on every order endpoint. Bull Board is switched off in production by default (`QUEUE_DASHBOARD_ENABLED`).
-- **Order actions are limited to pay and full refund.** An unpaid order cannot be cancelled early (it expires), and refunding only some items is not possible.
+- **No authentication or authorisation.** The email identifies the customer, as the brief allows ([assumption #1](docs/ASSUMPTIONS.md)). So every order endpoint trusts the caller: anyone can list a customer's orders by customer id (the seed ids are sequential, e.g. `cus_001`), and anyone who knows an order id can pay or **refund** it. This is [pre-production blocker #1](#blockers-before-any-real-customer-in-order), with its design. Bull Board is switched off in production by default (`QUEUE_DASHBOARD_ENABLED`).
+- **Refunds are all or nothing.** Refunding only some items, or cancelling only the backordered units of a paid order, is not possible (partial refunds are out of scope in the brief).
 - **The mock provider's refunds always succeed**; a failed refund is not handled.
 - **Statuses update by polling** (every 1–5 seconds on the order page), and the expiry job runs every 15 seconds, so an expired order can show "awaiting payment" for a few seconds; payment is refused at the deadline regardless.
 - **`npm audit`** reports a ReDoS advisory in `effect`, used only by the Prisma command-line tool (migrations, client generation), not at runtime. Prisma pins that exact version, so it is fixed by a Prisma update, not an override.
@@ -203,21 +204,26 @@ npm run e2e         # browser tests; first time: npx -w e2e playwright install c
 The tests focus on where an orders system loses money or trust: prices, concurrency, retries and failures.
 
 - **Unit** (no I/O): pricing and VAT for both countries, coupons, rounding; money arithmetic; webhook signatures; the confirmation email; the cart rules and order page states in the web app.
-- **Integration** against real PostgreSQL and Redis: reconciliation of results that never arrived, retention; two customers buying the last item, the same coupon in two orders, idempotent retries, payment vs expiry races, duplicate and forged webhooks, late payments, email retries and final failure, refunds, backorders.
-- **In a real browser** (Playwright): the README tour against the real API, worker, database, queues and Mailpit: identify, VAT-inclusive prices, a category coupon, a backorder, a declined then approved payment, exactly one confirmation email, a refund and the order history; an unpaid order expiring and releasing its stock and coupon; the same shop on a phone. It runs on its own database and ports, with production settings.
+- **Integration** against real PostgreSQL and Redis: cancelling an unpaid order (also racing a payment and the expiry job), reconciliation of results that never arrived, retention; two customers buying the last item, the same coupon in two orders, idempotent retries, payment vs expiry races, duplicate and forged webhooks, late payments, email retries and final failure, refunds, backorders.
+- **In a real browser** (Playwright): the README tour against the real API, worker, database, queues and Mailpit: identify, VAT-inclusive prices, a category coupon, a backorder, a declined then approved payment, exactly one confirmation email, a refund and the order history; an unpaid order expiring, and one cancelled, each releasing its stock and coupon; the same shop on a phone. It runs on its own database and ports, with production settings.
 - **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
 
-**Server: 149 tests. Web: 18 tests. Browser: 4 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
+**Server: 157 tests. Web: 18 tests. Browser: 5 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Production readiness
 
-What I would add before running this for real customers:
+### Blockers before any real customer, in order
 
-- **Deployment.** Container images for the API and the worker; the web app as static files on a CDN. Database migrations (`prisma migrate deploy`) as a release step before new code starts, written to be backward compatible. Both processes already stop cleanly on `SIGTERM`, and `/ready` checks PostgreSQL and Redis for the load balancer.
-- **Data.** Managed PostgreSQL with a standby, point-in-time backups and a tested restore; connection pooling as instances grow. Managed Redis with persistence and `noeviction`, so queued jobs are never dropped.
-- **Integrations.** A real payment provider: charge and refund requests sent with our attempt or refund id as the provider's idempotency key, hosted card entry with 3-D Secure, its webhook secret in a secrets manager (rotated), handling of refund failures, and the reconciliation job switched from the mock to the provider's status API. A transactional email API with idempotency keys and bounce handling.
-- **Security.** Customers from the shop's login session, and an ownership check on every order endpoint (only the customer who placed an order can see, pay or refund it); opaque customer ids; Bull Board behind admin auth; rate limits on checkout and payment endpoints; secrets from a secrets manager, not files; dependency scanning in CI; a retention policy for personal data (emails in orders and notifications).
-- **Monitoring and alerts.** Collect the JSON logs centrally. Alert on: outbox rows waiting too long, jobs in the failed list, emails marked failed, every result the reconciliation job had to fetch (each one is a missing webhook), webhook errors, API error rate and latency.
+1. **Identity and ownership.** Today every order endpoint trusts the caller, because the brief puts authentication out of scope. The design: the customer comes from the shop's existing login session, never from a typed email; `GET /me/orders` replaces the customer id in the URL; one ownership check (`order.customerId === session.customerId`) guards every order endpoint (view, pay, cancel, refund) and answers 404 for someone else's order, so order ids cannot be probed; customer ids become opaque; identify, checkout and payment are rate limited.
+2. **A real payment provider.** Charge and refund requests sent with our attempt or refund id as the provider's idempotency key; hosted card entry with 3-D Secure, so card data never touches our servers; its webhook secret in a secrets manager, rotated; refund failures handled; reconciliation switched from the mock to the provider's status API.
+3. **Monitoring and alerts** on the failure paths that already exist: outbox rows waiting too long, jobs in the failed list, emails marked failed, every result the reconciliation job had to fetch (each one is a missing webhook), webhook rejections, API error rate and latency. Logs collected centrally.
+4. **Managed data with backups.** Managed PostgreSQL with a standby, point-in-time backups and a tested restore; managed Redis with persistence and `noeviction`, so queued jobs are never dropped.
+
+### Also before launch
+
+- **Deployment.** Container images for the API and the worker; the web app as static files on a CDN. Database migrations (`prisma migrate deploy`) as a release step before new code starts, written to be backward compatible. Both processes already stop cleanly on `SIGTERM`, and `/ready` checks PostgreSQL and Redis for the load balancer. Connection pooling as instances grow.
+- **Email.** A transactional email API with idempotency keys and bounce handling; SPF, DKIM and DMARC for the sending domain.
+- **Security hygiene.** Secrets from a secrets manager, not files; Bull Board behind admin auth (it is off in production by default); dependency scanning in CI; retention periods for personal data reviewed with legal.
 - **Testing.** A load test of checkout and the webhook endpoint; browser tests on more browsers and screen sizes.
 
 ## AI-assisted development

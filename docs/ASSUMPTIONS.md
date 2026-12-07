@@ -31,13 +31,13 @@ In a real team I would confirm the items marked **(PM)** with the Product Manage
 ## Payments and order lifecycle
 
 17. **Order and payment statuses are tracked separately:**
-    - Payment: `pending` → `paid` | `expired`; `paid` → `refund_pending` → `refunded`
-    - Order: `awaiting_payment` → `confirmed` | `cancelled`; `confirmed` → `refunded`
+    - Payment: `pending` → `paid` | `expired` | `cancelled`; `paid` → `refund_pending` → `refunded`
+    - Order: `awaiting_payment` → `confirmed` | `cancelled` (expired, or cancelled by the customer); `confirmed` → `refunded`
 18. **A failed payment attempt does not end the order.** The customer can retry until the order expires. Every attempt is recorded.
 19. **Expiry: an order still unpaid 10 minutes after creation becomes `expired`.** A background worker enforces this, so no browser needs to be open. The payment endpoint also checks the deadline itself, so a delayed worker can never let a late payment through. The 10 minutes is configurable so the demo can use a shorter time. An expired order is cancelled: its stock goes back on the shelf (backorders are cancelled too) and its coupon becomes available again. The sweep runs every 15 seconds (configurable), so an order can still show `pending` for up to about 15 seconds after its deadline. That is acceptable because payment is refused after the deadline either way.
 20. **The deadline applies to starting a payment. A payment that was started in time counts if the order is still waiting when the provider confirms it.** If the expiry sweeper cancelled the order first, the successful payment is refunded automatically (`late_payment_after_expiry`) and the order stays expired. The money is never kept for goods we no longer reserve. Whichever of "paid" and "expired" is saved first wins, so an order can never be both. The other option, rejecting every confirmation that arrives after the deadline, would refund customers who clicked "Pay" in time only because the provider was slow **(PM)**.
 21. **One payment attempt at a time per order.** A second "Pay" while an attempt is still processing is refused (409), so a customer cannot be charged twice by double clicking or using two tabs. If the provider's answer never arrives (our API was down longer than its retries, or a job was lost), the worker reconciles: every minute it asks the provider about attempts still processing after 2 minutes and applies the answer through the same once-only path as a webhook. A late success on an order that expired meanwhile is refunded (#20).
-22. **"Completed order" means "paid"**, because there is no fulfilment module. `completedOrdersCount` goes up on payment and `abandonedOrdersCount` goes up on expiry. Refunds do not reduce either counter **(PM)**.
+22. **"Completed order" means "paid"**, because there is no fulfilment module. `completedOrdersCount` goes up on payment and `abandonedOrdersCount` goes up when an order ends unpaid: it expired or the customer cancelled it. Refunds do not reduce either counter **(PM)**.
 23. **Refunds are full refunds only, are available for paid orders only, and are processed asynchronously** (`refund_pending` → `refunded`). There is no time limit on requesting one **(PM)**. A second request is refused with 409, and the order status stays `confirmed` until the provider confirms the refund. The mock provider's refunds always succeed; with a real provider a failed refund would be marked `failed` and handed to support.
 
 ## Notifications
@@ -50,7 +50,7 @@ These rules are implicit in the code; they are written down so they are decision
 
 25. **No delivery costs.** An order's total is the goods plus VAT. Shipping charges, and the VAT on them, would change every total **(PM)**.
 26. **Unpaid orders hold their stock for the full 10 minutes, with no limit on how many unpaid orders a customer can have.** Someone could keep a scarce product unavailable by placing orders and never paying. Options: a limit on open unpaid orders per customer, a shorter window for low-stock products, or rate limiting **(PM)**.
-27. **The only order actions are paying and a full refund.** An unpaid order cannot be cancelled early (it expires after 10 minutes), and the backordered units of a paid order cannot be cancelled on their own (that would need partial refunds, out of scope in the brief) **(PM)**.
+27. **Order actions are paying, cancelling an unpaid order, and a full refund.** Cancelling is allowed only while the order awaits payment and no payment is in progress (money may already be moving); it releases the stock and the coupon at once, like expiry. The backordered units of a paid order cannot be cancelled on their own: that would need partial refunds, out of scope in the brief **(PM)**.
 
 ## API conventions
 

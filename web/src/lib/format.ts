@@ -46,6 +46,7 @@ export const paymentStatusLabel: Record<PaymentStatus, { label: string; color: s
   pending: { label: 'Awaiting payment', color: 'yellow' },
   paid: { label: 'Paid', color: 'teal' },
   expired: { label: 'Expired', color: 'gray' },
+  cancelled: { label: 'Cancelled', color: 'gray' },
   refund_pending: { label: 'Refund pending', color: 'blue' },
   refunded: { label: 'Refunded', color: 'grape' },
 };

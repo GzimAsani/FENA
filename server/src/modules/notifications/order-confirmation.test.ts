@@ -56,6 +56,7 @@ const order: Order = {
   expiresAt: '2026-12-07T10:10:00.000Z',
   paidAt: '2026-12-07T10:01:00.000Z',
   expiredAt: null,
+  cancelledAt: null,
   refundRequestedAt: null,
   refundedAt: null,
   createdAt: '2026-12-07T10:00:00.000Z',
