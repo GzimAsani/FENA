@@ -6,6 +6,21 @@ An orders module for an online shop selling to the UK and Ireland: customers pla
 
 **Stack:** TypeScript everywhere. Fastify, PostgreSQL and Prisma for the API; BullMQ and Redis for background jobs; React, Mantine and TanStack Query for the shop; Vitest for tests; GitHub Actions for CI.
 
+<table>
+  <tr>
+    <td width="42%"><img src="docs/images/shop.jpg" alt="The shop: prices including the customer's VAT, and a cart priced by the server with a furniture coupon and a backordered desk"></td>
+    <td width="42%"><img src="docs/images/order.jpg" alt="An order paid after a declined card, with the confirmation email sent and every step on the timeline"></td>
+    <td width="16%"><img src="docs/images/phone.jpg" alt="The cart on a phone"></td>
+  </tr>
+  <tr>
+    <td>Prices with the customer's VAT; the cart is priced by the server (furniture coupon, backordered desk).</td>
+    <td>Declined, then paid; confirmation email sent; every step on the timeline.</td>
+    <td>The cart on a phone.</td>
+  </tr>
+</table>
+
+Screenshots of the real app, regenerated with `npm run screenshots`.
+
 | Deliverable                         | Where                                                                                                                |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Setup instructions                  | [Run it](#run-it)                                                                                                    |
@@ -190,17 +205,17 @@ Every business rule the brief left open (coupons, stock reservation, expiry, lat
 
 ```bash
 npm test            # needs `npm run infra:up`; uses its own *_test database
-npm run e2e         # browser tests; first time: npx -w e2e playwright install chromium
+npm run e2e         # browser tests; first time: npx -w e2e playwright install chromium firefox
 ```
 
 The tests focus on where an orders system loses money or trust: prices, concurrency, retries and failures.
 
 - **Unit** (no I/O): pricing and VAT for both countries, coupons, rounding; money arithmetic; webhook signatures; the confirmation email; the cart rules, order page states and email check in the web app (including that it never refuses an email the server accepts).
 - **Integration** against real PostgreSQL and Redis: cancelling an unpaid order (also racing a payment and the expiry job), reconciliation of results that never arrived, retention; two customers buying the last item, the same coupon in two orders, idempotent retries, payment vs expiry races, duplicate and forged webhooks, late payments, email retries and final failure, refunds, backorders.
-- **In a real browser** (Playwright): the README tour against the real API, worker, database, queues and Mailpit: identify, VAT-inclusive prices, a category coupon, a backorder, a declined then approved payment, exactly one confirmation email, a refund and the order history; an unpaid order expiring, and one cancelled, each releasing its stock and coupon; the same shop on a phone. It runs on its own database and ports, with production settings.
+- **In a real browser** (Playwright): the README tour against the real API, worker, database, queues and Mailpit: identify, VAT-inclusive prices, a category coupon, a backorder, a declined then approved payment, exactly one confirmation email, a refund and the order history; an unpaid order expiring, and one cancelled, each releasing its stock and coupon; the same shop on a phone. It runs on its own database and ports, with production settings. The repeatable scenarios also run in **Firefox** and, in CI, in **Safari's engine on an iPhone profile** (it needs system libraries CI installs; locally opt in with `E2E_WEBKIT=1`).
 - **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
 
-**Server: 157 tests. Web: 21 tests. Browser: 5 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
+**Server: 157 tests. Web: 21 tests. Browser: 5 scenarios, 11 runs across three browsers.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Production readiness
 

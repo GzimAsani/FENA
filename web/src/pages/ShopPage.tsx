@@ -85,7 +85,7 @@ export function ShopPage() {
             size="auto"
             withCloseButton={false}
             hiddenFrom="md"
-            styles={{ content: { maxHeight: '90dvh' } }} // a long cart scrolls inside
+            styles={{ content: { height: 'auto', maxHeight: '90dvh' } }} // fits the cart; a long one scrolls inside
           >
             <CartPanel products={products.data} />
           </Drawer>
