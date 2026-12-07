@@ -24,6 +24,19 @@ export function couponUnavailableReason(coupon: CustomerCoupon): string | null {
 export const formatTime = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' }).format(new Date(iso));
 
+/** "13:48" today, "7 Dec, 13:48" on another day. */
+export function formatWhen(iso: string, now = new Date()) {
+  const date = new Date(iso);
+  return date.toDateString() === now.toDateString()
+    ? formatTime(iso)
+    : new Intl.DateTimeFormat('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(date);
+}
+
 export const formatDateTime = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(
     new Date(iso),
