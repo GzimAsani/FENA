@@ -191,22 +191,23 @@ Every business rule the brief left open (coupons, stock reservation, expiry, lat
 - **A payment stuck in `processing`** (the provider never answers) blocks new attempts until the order expires. Production needs a reconciliation job.
 - **Nothing is cleaned up yet**: idempotency keys, processed webhook ids and published outbox rows stay in the database.
 - **Statuses update by polling** (every 1–5 seconds on the order page), and the expiry job runs every 15 seconds, so an expired order can show "awaiting payment" for a few seconds; payment is refused at the deadline regardless.
-- **Frontend tests cover logic, not the browser.** The tour above was checked in a real browser, but not by an automated end-to-end test.
 - **`npm audit`** reports a ReDoS advisory in `effect`, used only by the Prisma command-line tool (migrations, client generation), not at runtime. Prisma pins that exact version, so it is fixed by a Prisma update, not an override.
 
 ## Tests
 
 ```bash
 npm test            # needs `npm run infra:up`; uses its own *_test database
+npm run e2e         # browser tests; first time: npx -w e2e playwright install chromium
 ```
 
 The tests focus on where an orders system loses money or trust: prices, concurrency, retries and failures.
 
 - **Unit** (no I/O): pricing and VAT for both countries, coupons, rounding; money arithmetic; webhook signatures; the confirmation email; the cart rules and order page states in the web app.
 - **Integration** against real PostgreSQL and Redis: two customers buying the last item, the same coupon in two orders, idempotent retries, payment vs expiry races, duplicate and forged webhooks, late payments, email retries and final failure, refunds, backorders.
+- **In a real browser** (Playwright): the README tour against the real API, worker, database, queues and Mailpit: identify, VAT-inclusive prices, a category coupon, a backorder, a declined then approved payment, exactly one confirmation email, a refund and the order history; an unpaid order expiring and releasing its stock and coupon; the same shop on a phone. It runs on its own database and ports, with production settings.
 - **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
 
-**Server: 141 tests. Web: 18 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build and all tests on every pull request ([workflow](.github/workflows/ci.yml)).
+**Server: 141 tests. Web: 18 tests. Browser: 4 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Production readiness
 
@@ -218,7 +219,7 @@ What I would add before running this for real customers:
 - **Security.** Customers from the shop's login session, and an ownership check on every order endpoint (only the customer who placed an order can see, pay or refund it); opaque customer ids; Bull Board behind admin auth; rate limits on checkout and payment endpoints; secrets from a secrets manager, not files; dependency scanning in CI; a retention policy for personal data (emails in orders and notifications).
 - **Monitoring and alerts.** Collect the JSON logs centrally. Alert on: outbox rows waiting too long, jobs in the failed list, emails marked failed, payments in `processing` for more than a few minutes, webhook errors, API error rate and latency.
 - **Housekeeping.** Scheduled jobs to delete old idempotency keys, processed webhook ids and published outbox rows.
-- **Testing.** Browser end-to-end tests of the tour in CI; a load test of checkout and the webhook endpoint.
+- **Testing.** A load test of checkout and the webhook endpoint; browser tests on more browsers and screen sizes.
 
 ## AI-assisted development
 

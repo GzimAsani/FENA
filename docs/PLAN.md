@@ -75,7 +75,7 @@ docs/     assumptions, architecture, decisions, AI log
 | Sun 6  | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler           | ✅ outbox, expiry; payments moved to Mon 7                                                 |
 | Mon 7  | Payments, email worker, refunds, GitHub Actions                                                    | ✅ all, plus the frontend and the docs planned for Tue–Wed, plus the pre-submission review |
 | Tue 8  | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline               | ✅ done Mon 7                                                                              |
-| Wed 9  | Responsive polish, README, architecture diagram, decisions, production readiness                   | ✅ done Mon 7; spare time for the optional browser end-to-end test                         |
+| Wed 9  | Responsive polish, README, architecture diagram, decisions, production readiness                   | ✅ done Mon 7; Tue 8: browser end-to-end tests, then operational recovery                  |
 | Thu 10 | Buffer, release, submit                                                                            | Release checklist below                                                                    |
 
 ## Review before submission (Mon 7)

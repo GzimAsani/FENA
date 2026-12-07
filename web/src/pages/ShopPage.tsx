@@ -1,6 +1,16 @@
-import { Affix, Box, Button, Center, Grid, Loader, SimpleGrid, Text, Title } from '@mantine/core';
-import { useInViewport, useMergedRef } from '@mantine/hooks';
-import { useRef } from 'react';
+import {
+  Affix,
+  Box,
+  Button,
+  Center,
+  Drawer,
+  Grid,
+  Loader,
+  SimpleGrid,
+  Text,
+  Title,
+} from '@mantine/core';
+import { useDisclosure } from '@mantine/hooks';
 import { useCart } from '../cart/CartProvider';
 import { useCustomer, useProducts } from '../api/queries';
 import { useCustomerProfile } from '../components/AppLayout';
@@ -16,9 +26,7 @@ export function ShopPage() {
   // used or (on expiry) released one.
   useCustomer(customer.email);
   const { cart } = useCart();
-  const cartRef = useRef<HTMLDivElement>(null);
-  const { ref: cartVisibleRef, inViewport: cartVisible } = useInViewport<HTMLDivElement>();
-  const cartRefs = useMergedRef(cartRef, cartVisibleRef);
+  const [cartOpen, cartDrawer] = useDisclosure(false);
   const itemCount = cart.items.reduce((sum, i) => sum + i.quantity, 0);
 
   if (products.isPending) {
@@ -46,26 +54,42 @@ export function ShopPage() {
           ))}
         </SimpleGrid>
       </Grid.Col>
-      <Grid.Col span={{ base: 12, md: 4 }}>
-        {/* On wide screens the cart stays in view while scrolling the catalogue. On phones it
-            sits below the products, where sticky has no effect. */}
-        <Box pos="sticky" top={76} ref={cartRefs} style={{ scrollMarginTop: 76 }}>
+      {/* Wide screens: the cart sits next to the catalogue and stays in view while scrolling. */}
+      <Grid.Col span={4} visibleFrom="md">
+        <Box pos="sticky" top={76}>
           <CartPanel products={products.data} />
         </Box>
       </Grid.Col>
 
-      {/* Phones: the cart is below the whole catalogue, so keep a way to reach it. */}
-      {itemCount > 0 && !cartVisible && (
-        <Affix position={{ bottom: 16, left: 16, right: 16 }} hiddenFrom="md">
-          <Button
-            fullWidth
-            size="md"
-            style={{ boxShadow: 'var(--mantine-shadow-md)' }}
-            onClick={() => cartRef.current?.scrollIntoView({ behavior: 'smooth' })}
+      {/* Phones: a bar opens the whole cart in a drawer. (Scrolling to a cart below the catalogue
+          was unreliable: the cart grows when its price quote arrives, and the end of it, with
+          "Place order", could land below the screen.) */}
+      {itemCount > 0 && (
+        <>
+          {/* Room at the bottom, so the bar never covers the last product. */}
+          <Grid.Col span={12} h={72} hiddenFrom="md" />
+          <Affix position={{ bottom: 16, left: 16, right: 16 }} hiddenFrom="md">
+            <Button
+              fullWidth
+              size="md"
+              style={{ boxShadow: 'var(--mantine-shadow-md)' }}
+              onClick={cartDrawer.open}
+            >
+              View cart ({itemCount} {itemCount === 1 ? 'item' : 'items'})
+            </Button>
+          </Affix>
+          <Drawer
+            opened={cartOpen}
+            onClose={cartDrawer.close}
+            position="bottom"
+            size="auto"
+            withCloseButton={false}
+            hiddenFrom="md"
+            styles={{ content: { maxHeight: '90dvh' } }} // a long cart scrolls inside
           >
-            View cart ({itemCount} {itemCount === 1 ? 'item' : 'items'})
-          </Button>
-        </Affix>
+            <CartPanel products={products.data} />
+          </Drawer>
+        </>
       )}
     </Grid>
   );
