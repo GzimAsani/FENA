@@ -42,8 +42,9 @@ jobs:
         image: postgres:17-alpine
         env:
           POSTGRES_USER: fena
-          POSTGRES_PASSWORD: fena
           POSTGRES_DB: fena_orders
+          # No password: this database lives only for this run, on the runner's localhost.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U fena -d fena_orders"
@@ -62,17 +63,19 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 20
     env:
       # The tests create and use fena_orders_test (see server/test/test-db.ts).
-      DATABASE_URL: postgresql://fena:fena@localhost:5432/fena_orders
+      DATABASE_URL: postgresql://fena@localhost:5432/fena_orders
       REDIS_URL: redis://localhost:6379
       SMTP_HOST: localhost
       SMTP_PORT: 1025
-      # Not a secret: only signs webhooks between the test API and the test mock provider.
-      PAYMENT_WEBHOOK_SECRET: ci-only-webhook-secret
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Generate a webhook signing secret for this run
+        # Signs webhooks between the test API and the test mock provider. Random per run, so no
+        # credential is stored in the repository.
+        run: echo "PAYMENT_WEBHOOK_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm test
