@@ -6,7 +6,14 @@ An orders module for an online shop selling to the UK and Ireland: customers pla
 
 **Stack:** TypeScript everywhere. Fastify, PostgreSQL and Prisma for the API; BullMQ and Redis for background jobs; React, Mantine and TanStack Query for the shop; Vitest for tests; GitHub Actions for CI.
 
-**Read next:** [business assumptions](docs/ASSUMPTIONS.md) (every rule the brief left open, and the choice made) · [how I worked with AI](docs/AI_LOG.md) · [working plan](docs/PLAN.md).
+| Deliverable                         | Where                                                                                                                |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Setup instructions                  | [Run it](#run-it)                                                                                                    |
+| Architecture diagram                | [Architecture](#architecture): production design, and what is implemented, simulated or still needed                 |
+| Technical decisions and assumptions | [Key decisions](#key-decisions), [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md), [Known limitations](#known-limitations) |
+| Automated tests                     | [Tests](#tests)                                                                                                      |
+| Production readiness                | [Production readiness](#production-readiness)                                                                        |
+| AI-assisted development             | [AI-assisted development](#ai-assisted-development), [docs/AI_LOG.md](docs/AI_LOG.md)                                |
 
 ## Run it
 
@@ -35,6 +42,8 @@ npm run dev:web             # the shop
 | [localhost:3000/docs](http://localhost:3000/docs)                 | API reference (OpenAPI, generated from code) |
 | [localhost:3000/admin/queues](http://localhost:3000/admin/queues) | Background jobs (Bull Board)                 |
 
+**Seed data.** The brief's initial data was not provided, so, with the recruiter's agreement, the seed is my own: [server/prisma/seed-data/](server/prisma/seed-data/) uses the brief's customer and product structures unchanged, with edge cases on purpose (last item in stock, backorders, products sold in one currency only, uncategorised products, expired coupons, an Irish customer paying in GBP, a price that exercises VAT rounding).
+
 **Tip for a demo:** set `ORDER_PAYMENT_TTL_SECONDS=60` in `server/.env` (and restart the API and worker) to watch an order expire after one minute instead of ten.
 
 ## A 3-minute tour
@@ -61,53 +70,127 @@ Every step is recorded in the order's timeline ("What happened").
 
 ## Architecture
 
+### Proposed production architecture
+
 ```mermaid
 flowchart LR
-  Browser["Shop<br/>(React)"] -- "HTTP" --> API["API<br/>(Fastify)"]
-  API -- "data + outbox row<br/>in one transaction" --> DB[("PostgreSQL<br/>source of truth")]
-  Worker["Worker"] -- "outbox relay" --> DB
-  Worker <-->|jobs| Redis[("Redis<br/>BullMQ queues")]
-  Worker -- "mock payment provider:<br/>signed webhook" --> API
-  Worker -- "SMTP" --> Mail["Mailpit"]
+  Browser["Customer browser<br/>React app"]
+  CDN["CDN<br/>static web app"]
+  LB["Load balancer<br/>TLS"]
+  API["API × N<br/>stateless HTTP"]
+  Worker["Worker × N<br/>queues and schedules"]
+  DB[("PostgreSQL<br/>managed, standby, backups")]
+  Redis[("Redis<br/>BullMQ queues")]
+  PSP["Payment provider"]
+  ESP["Email service"]
+  Obs["Logs, metrics, alerts"]
+
+  Browser --> CDN
+  Browser -->|"API calls"| LB
+  PSP -->|"signed webhooks"| LB
+  LB --> API
+  API -->|"data + outbox row,<br/>one transaction"| DB
+  Worker -->|"outbox relay, expiry"| DB
+  Worker <-->|"jobs"| Redis
+  Worker -->|"charge, refund"| PSP
+  Worker -->|"confirmation email"| ESP
+  API -.-> Obs
+  Worker -.-> Obs
 ```
 
-Two processes run the same codebase:
+| Component            | Responsibility                                                                                                                                                                                      | Scales by                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| **Web app**          | Shop UI. Static files; talks only to the API. Never calculates prices.                                                                                                                              | CDN                                              |
+| **API**              | Validates requests, applies the business rules in database transactions, writes follow-up work as an **outbox** row in the same transaction, receives provider webhooks. Keeps no state of its own. | More instances behind the load balancer          |
+| **Worker**           | Everything that must not wait for, or depend on, a request: relays outbox rows to queues, calls the payment provider, sends emails, expires unpaid orders on a schedule.                            | More instances; queues can get dedicated workers |
+| **PostgreSQL**       | Source of truth: orders, stock, coupons, payments, outbox, idempotency keys, processed webhook ids.                                                                                                 | Bigger instance, read replicas for order history |
+| **Redis (BullMQ)**   | Job queues with retries, backoff and schedules. Holds jobs only, no business data; persisted to disk (AOF).                                                                                         | Managed Redis with persistence                   |
+| **Payment provider** | Charges and refunds; reports results asynchronously by signed webhook.                                                                                                                              | External                                         |
+| **Email service**    | Delivers the confirmation email.                                                                                                                                                                    | External                                         |
 
-- **API**: answers HTTP requests. Whenever a request needs follow-up work (charge the card, send the email, refund), it writes that work as an **outbox** row in the same database transaction as the business change. Either both are saved or neither is.
-- **Worker**: moves outbox rows into BullMQ queues and runs the jobs: the mock payment provider, the confirmation email, and the expiry sweep that cancels unpaid orders.
-
-**Paying, step by step**
+**Paying, step by step** (the same data flow locally and in production):
 
 ```mermaid
 sequenceDiagram
   participant S as Shop
   participant A as API
   participant D as PostgreSQL
-  participant W as Worker (mock provider)
+  participant W as Worker
+  participant P as Payment provider
   S->>A: POST /orders/:id/payments (Idempotency-Key)
   A->>D: attempt "processing" + outbox "payment.requested"
   A-->>S: 202, the page starts polling
-  W->>D: relay picks up the outbox row
-  W->>A: POST /webhooks/payment-provider (HMAC-signed)
+  W->>D: relay picks up the outbox row and queues a job
+  W->>P: charge
+  P->>A: POST /webhooks/payment-provider (HMAC-signed)
   A->>D: verify signature, record event id once, order "paid",<br/>coupon used, email to send + outbox "order.paid"
-  W->>D: relay → email job → SMTP, with retries
+  W->>D: relay → email job → email service, with retries
   S->>A: GET /orders/:id shows "paid" and the email status
 ```
 
-## What makes it safe
+### Implemented, simulated, and needed for production
 
-| Risk                                        | Protection                                                                                                                                   |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Two customers buy the last item             | One atomic `UPDATE … WHERE inStock >= quantity`: exactly one wins. Same pattern for coupons.                                                 |
-| A double click or a retried request         | `Idempotency-Key` on create order, pay and refund: a retry returns the first response; the same key with a different body is refused.        |
-| Paid twice, or paid and expired at once     | Row lock when a payment starts; conditional `pending → paid` / `pending → expired`: whichever commits first wins.                            |
-| A fake or replayed "payment succeeded"      | HMAC-SHA256 signature over the raw body and a timestamp (5-minute window); each event id is processed once (inbox table).                    |
-| A crash between "save" and "send the email" | Transactional outbox; job id = outbox id, so the email is queued once even if the relay crashes and retries.                                 |
-| Email provider down                         | 8 attempts with exponential backoff (about 10 minutes). The order stays paid; a final failure is marked for follow-up.                       |
-| A payment that arrives after the deadline   | Counted if the order was still waiting; refunded automatically if the expiry job cancelled it first ([assumption #20](docs/ASSUMPTIONS.md)). |
-| Rounding errors                             | Money in integer minor units (pence, cents); discount and VAT rounded half-up per unit, so n items cost exactly n × the shown price.         |
+| Part                 | Locally                                                                                                     | Before production                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| API and worker       | **Implemented**: two entry points of one codebase (`src/api.ts`, `src/worker.ts`)                           | Container images; several instances of each                                            |
+| Queues and schedules | **Implemented**: BullMQ on Redis, transactional outbox, expiry as a job schedule                            | Managed Redis with persistence                                                         |
+| Database             | **Implemented**: PostgreSQL in Docker, Prisma migrations                                                    | Managed PostgreSQL with standby, backups, connection pooling                           |
+| Payment provider     | **Simulated** inside the worker: answers after ~1.5 s with an HMAC-signed webhook, same event id on retries | Real provider SDK and webhooks; reconciliation job                                     |
+| Refunds              | **Simulated** by the same mock provider; always succeed                                                     | Provider refund API; handling of failed refunds                                        |
+| Email                | **Simulated**: real SMTP into Mailpit, with an optional failure rate to show retries                        | Transactional email service (SPF/DKIM, bounce handling)                                |
+| Customer identity    | **Simulated**: the customer types their email (authentication is out of scope)                              | The shop's existing login session                                                      |
+| Operations           | **Implemented**: JSON logs, `/health` and `/ready`, Bull Board, CI                                          | Log aggregation, metrics and alerts, Bull Board behind admin auth, deployment pipeline |
 
-Each protection has a test, and each of those tests was checked by removing the protection on purpose and watching it fail ([AI log, entry 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)).
+### Designed for the production concerns in the brief
+
+| Concern                         | How the design handles it                                                                                                                                                                                                              |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Several instances               | The API keeps no state; all coordination is in PostgreSQL (conditional updates, row locks, unique constraints). Several relays share the outbox with `FOR UPDATE SKIP LOCKED`; expiry is one BullMQ schedule, not a timer per process. |
+| Different workloads             | Request handling (API) and slow external work (worker) are separate processes, scaled separately. Separate queues: payments (concurrency 10), emails (5), maintenance (1).                                                             |
+| Work independent of requests    | Expiry, emails and provider calls run in the worker. Orders expire with no browser open.                                                                                                                                               |
+| Many customers at once          | Stock and coupons change in one atomic conditional update each, so the last item is sold once. `Idempotency-Key` makes retries and double clicks safe.                                                                                 |
+| Restarts and temporary failures | Follow-up work is saved with the business change (outbox), so a crash or a Redis outage loses nothing. Jobs retry with backoff; webhooks are processed once per event id; both processes shut down cleanly on `SIGTERM`.               |
+| Growth                          | Add API or worker instances independently; give busy queues their own workers; add read replicas for order history.                                                                                                                    |
+
+## Key decisions
+
+| Decision                                           | Why                                                                                                                                       | Trade-off                                                                                                                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **One API contract in `shared/`** (zod)            | One schema validates requests on the server, types the web app and generates the OpenAPI docs: they cannot disagree.                      | Both sides deploy from the same repository                                                                                                                                                         |
+| **Fastify**                                        | Schema validation and OpenAPI built in (zod type provider), plugin encapsulation, fast.                                                   | Smaller ecosystem than Express                                                                                                                                                                     |
+| **PostgreSQL**                                     | Money and stock need transactions, row locks, unique constraints and `SKIP LOCKED`.                                                       |                                                                                                                                                                                                    |
+| **Prisma**                                         | Readable schema and migrations, type-safe queries. Raw SQL only for row locks (`FOR UPDATE`, `SKIP LOCKED`), which Prisma has no API for. | Less control over SQL                                                                                                                                                                              |
+| **BullMQ + Redis** for jobs                        | Retries, backoff, schedules and a dashboard out of the box; widely used.                                                                  | A second datastore, so a **transactional outbox** keeps database and queue consistent (pg-boss was considered: [AI log 2](docs/AI_LOG.md#2-choosing-the-stack-steering-correcting-and-overruling)) |
+| **Asynchronous payments with signed webhooks**     | Real providers work this way; it lets the design show idempotency, duplicate events and late results.                                     | The UI polls for the result                                                                                                                                                                        |
+| **Money in integer minor units, rounded per unit** | No floating point near money; n items always cost exactly n × the shown price ([assumption #11](docs/ASSUMPTIONS.md)).                    |                                                                                                                                                                                                    |
+| **React, Vite, Mantine, TanStack Query**           | Responsive components out of the box; server state with caching and polling instead of hand-written loading logic.                        |                                                                                                                                                                                                    |
+| **Tests against real services**                    | Locks, races and queues cannot be tested meaningfully against mocks.                                                                      | Tests need Docker                                                                                                                                                                                  |
+
+Every business rule the brief left open (coupons, stock reservation, expiry, late payments, refunds, VAT rounding) is listed with its reason in [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
+
+**What makes it safe**
+
+| Risk                                        | Protection                                                                                                                                                                 |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two customers buy the last item             | One atomic `UPDATE … WHERE inStock >= quantity`: exactly one wins. Same pattern for coupons.                                                                               |
+| A double click or a retried request         | `Idempotency-Key` on create order, pay and refund: a retry returns the first response; the same key with a different body is refused.                                      |
+| Paid twice, or paid and expired at once     | Row lock when a payment starts; conditional `pending → paid` / `pending → expired`: whichever commits first wins.                                                          |
+| A fake or replayed "payment succeeded"      | HMAC-SHA256 signature over the raw body and a timestamp (5-minute window); each event id is processed once (inbox table).                                                  |
+| A crash between "save" and "send the email" | Transactional outbox; job id = outbox id, so the email is queued once even if the relay crashes and retries.                                                               |
+| Email provider down                         | 8 attempts with exponential backoff (about 10 minutes). The order stays paid. After that the job stays in Bull Board's failed list for 7 days, and "Retry" there sends it. |
+| A payment that arrives after the deadline   | Counted if the order was still waiting; refunded automatically if the expiry job cancelled it first ([assumption #20](docs/ASSUMPTIONS.md)).                               |
+| Rounding errors                             | Money in integer minor units (pence, cents); discount and VAT rounded half-up per unit, so n items cost exactly n × the shown price.                                       |
+
+## Known limitations
+
+- **No authentication.** The email identifies the customer, as the brief allows, so anyone who knows an email can see that customer's orders ([assumption #1](docs/ASSUMPTIONS.md)). Bull Board is open too.
+- **Order actions are limited to pay and full refund.** An unpaid order cannot be cancelled early (it expires), and refunding only some items is not possible.
+- **The mock provider's refunds always succeed**; a failed refund is not handled.
+- **A payment stuck in `processing`** (the provider never answers) blocks new attempts until the order expires. Production needs a reconciliation job.
+- **Nothing is cleaned up yet**: idempotency keys, processed webhook ids and published outbox rows stay in the database.
+- **Statuses update by polling** (every 1–5 seconds on the order page), and the expiry job runs every 15 seconds, so an expired order can show "awaiting payment" for a few seconds; payment is refused at the deadline regardless.
+- **Frontend tests cover logic, not the browser.** The tour above was checked in a real browser, but not by an automated end-to-end test.
+- **`npm audit`** reports a ReDoS advisory in `effect`, used only by the Prisma command-line tool (migrations, client generation), not at runtime. Prisma pins that exact version, so it is fixed by a Prisma update, not an override.
 
 ## Tests
 
@@ -115,9 +198,31 @@ Each protection has a test, and each of those tests was checked by removing the 
 npm test            # needs `npm run infra:up`; uses its own *_test database
 ```
 
-- **Server: 136 tests** against real PostgreSQL, Redis and Mailpit: pricing and VAT, concurrent orders for the last item, coupon races, idempotency, payment and expiry races, webhook signatures and duplicates, email retries, refunds, and end-to-end runs through the worker (including a real email over SMTP).
-- **Web: 17 tests** for the cart rules and the order page states.
-- **CI** runs formatting, lint, type checks, the web build and all tests on every pull request ([workflow](.github/workflows/ci.yml)).
+The tests focus on where an orders system loses money or trust: prices, concurrency, retries and failures.
+
+- **Unit** (no I/O): pricing and VAT for both countries, coupons, rounding; money arithmetic; webhook signatures; the confirmation email; the cart rules and order page states in the web app.
+- **Integration** against real PostgreSQL and Redis: two customers buying the last item, the same coupon in two orders, idempotent retries, payment vs expiry races, duplicate and forged webhooks, late payments, email retries and final failure, refunds, backorders.
+- **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
+
+**Server: 136 tests. Web: 17 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build and all tests on every pull request ([workflow](.github/workflows/ci.yml)).
+
+## Production readiness
+
+What I would add before running this for real customers:
+
+- **Deployment.** Container images for the API and the worker; the web app as static files on a CDN. Database migrations (`prisma migrate deploy`) as a release step before new code starts, written to be backward compatible. Both processes already stop cleanly on `SIGTERM`, and `/ready` checks PostgreSQL and Redis for the load balancer.
+- **Data.** Managed PostgreSQL with a standby, point-in-time backups and a tested restore; connection pooling as instances grow. Managed Redis with persistence and `noeviction`, so queued jobs are never dropped.
+- **Integrations.** A real payment provider (its webhook secret in a secrets manager, rotated) and a reconciliation job for attempts stuck in `processing`; a transactional email service with bounce handling.
+- **Security.** Customers from the shop's login session; Bull Board behind admin auth; rate limits on checkout and payment endpoints; secrets from a secrets manager, not files; dependency scanning in CI; a retention policy for personal data (emails in orders and notifications).
+- **Monitoring and alerts.** Collect the JSON logs centrally. Alert on: outbox rows waiting too long, jobs in the failed list, emails marked failed, payments in `processing` for more than a few minutes, webhook errors, API error rate and latency.
+- **Housekeeping.** Scheduled jobs to delete old idempotency keys, processed webhook ids and published outbox rows.
+- **Testing.** Browser end-to-end tests of the tour in CI; a load test of checkout and the webhook endpoint.
+
+## AI-assisted development
+
+I used Claude Code throughout: to analyse the brief and list its open questions, compare technical options, implement one reviewed feature branch at a time, and review and test the result. I treated its output like a colleague's pull request: read it, questioned it, and verified it with tests, including tests checked by breaking the code on purpose.
+
+[docs/AI_LOG.md](docs/AI_LOG.md) has the working rules I gave it, real prompts, and the cases where it was wrong and how that was caught (for example race tests that passed without racing, a refund rule that was only half right, and prices that could differ by a penny from what was charged).
 
 ## Project layout
 
@@ -125,15 +230,5 @@ npm test            # needs `npm run infra:up`; uses its own *_test database
 server/    API and worker (src/api.ts, src/worker.ts), Prisma schema, seed data, tests
 web/       the shop (Vite + React)
 shared/    the API contract: zod schemas used by the server (validation, OpenAPI) and the web (types)
-docs/      assumptions, plan, AI log
+docs/      assumptions, AI log, working plan
 ```
-
-## Not in scope, and what I would do next
-
-- **Authentication.** The email identifies the customer, as the brief allows ([assumption #1](docs/ASSUMPTIONS.md)). Production: the customer comes from the shop's login session; Bull Board goes behind admin auth.
-- **A real payment provider.** The mock follows the same shape as Stripe or Adyen (asynchronous result, signed webhook, retries), so swapping it changes one module.
-- **Housekeeping jobs.** Delete old idempotency keys and processed webhook ids; reconcile payment attempts stuck in `processing` by asking the provider.
-- **More order actions.** Cancel an unpaid order immediately, and refund only the backordered units of a paid order.
-- **Dependency audit.** `npm audit` reports a ReDoS advisory in `effect`, used only by the Prisma command-line tool (migrations, client generation), not at runtime. Prisma pins that exact version, so it is fixed by a Prisma update, not an override.
-
-More in [docs/PLAN.md](docs/PLAN.md#open-items).
