@@ -9,6 +9,21 @@ export const VAT_RATES_BPS: Readonly<Record<Country, number>> = { GB: 2000, IE: 
 
 export const vatRateFor = (country: Country): number => VAT_RATES_BPS[country];
 
+/**
+ * Discount and VAT for ONE unit, each rounded half-up to a whole penny/cent (assumptions #11, #12).
+ * A line is this times the quantity, so n units always cost exactly n × the unit price, in the shop
+ * window, the cart and the order alike.
+ */
+function unitAmounts(unitPriceMinor: number, discountPercentage: number, vatRateBps: number) {
+  const discountMinor = percentOf(unitPriceMinor, discountPercentage);
+  const vatMinor = bpsOf(unitPriceMinor - discountMinor, vatRateBps);
+  return { discountMinor, vatMinor };
+}
+
+/** What one unit costs including VAT, for the shop window: exactly what it costs at checkout. */
+export const unitPriceInclVat = (unitPriceMinor: number, country: Country): number =>
+  unitPriceMinor + unitAmounts(unitPriceMinor, 0, vatRateFor(country)).vatMinor;
+
 export interface PricedProduct {
   id: string;
   name: string;
@@ -70,9 +85,10 @@ export const couponAppliesToLine = (
 ) => coupon.category === null || coupon.category === line.category;
 
 /**
- * Calculates every line and the order totals. Per line, in this order (assumptions #11, #12):
- *   net = unit × qty → discount = round(net × pct) → taxable = net − discount
- *   → vat = round(taxable × rate) → total = taxable + vat
+ * Calculates every line and the order totals (assumptions #11, #12). Per unit, then × quantity:
+ *   discount = round(unit × pct) → taxable = unit − discount → vat = round(taxable × rate)
+ *   line: net = unit × qty, discount × qty, vat × qty, total = (taxable + vat) × qty
+ * Rounding per unit (not per line) keeps n × the shown unit price equal to the line total.
  * Order totals are sums of line values, so the lines always add up to the order total exactly.
  */
 export function priceOrder<L extends PricingLineInput>(input: PricingInput<L>): PricedOrder<L> {
@@ -86,14 +102,18 @@ export function priceOrder<L extends PricingLineInput>(input: PricingInput<L>): 
     if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) {
       throw new RangeError(`Invalid quantity ${line.quantity} for ${line.productId}`);
     }
+    const percentage = coupon && couponAppliesToLine(coupon, line) ? coupon.discountPercentage : 0;
+    const unit = unitAmounts(line.unitPriceMinor, percentage, vatRateBps);
     const netMinor = line.unitPriceMinor * line.quantity;
-    const discountMinor =
-      coupon && couponAppliesToLine(coupon, line)
-        ? percentOf(netMinor, coupon.discountPercentage)
-        : 0;
-    const taxableMinor = netMinor - discountMinor;
-    const vatMinor = bpsOf(taxableMinor, vatRateBps);
-    return { ...line, netMinor, discountMinor, vatMinor, totalMinor: taxableMinor + vatMinor };
+    const discountMinor = unit.discountMinor * line.quantity;
+    const vatMinor = unit.vatMinor * line.quantity;
+    return {
+      ...line,
+      netMinor,
+      discountMinor,
+      vatMinor,
+      totalMinor: netMinor - discountMinor + vatMinor,
+    };
   });
 
   const sum = (pick: (l: PricedLine<L>) => number) => lines.reduce((acc, l) => acc + pick(l), 0);

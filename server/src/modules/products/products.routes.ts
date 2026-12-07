@@ -9,11 +9,15 @@ export const productRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       schema: {
         tags: ['products'],
-        summary: 'Product catalogue priced in the given currency (prices excl. VAT)',
+        summary:
+          'Product catalogue priced in the given currency (excl. VAT, and incl. the VAT of ' +
+          'deliveryCountry when given)',
         querystring: ProductsQuery,
         response: { 200: ProductsResponse, 400: ErrorResponse },
       },
     },
-    async (req) => ({ products: await listProducts(prisma, req.query.currency) }),
+    async (req) => ({
+      products: await listProducts(prisma, req.query.currency, req.query.deliveryCountry),
+    }),
   );
 };

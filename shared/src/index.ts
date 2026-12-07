@@ -87,7 +87,12 @@ export const ProductAvailability = z.enum([
 ]);
 export type ProductAvailability = z.infer<typeof ProductAvailability>;
 
-export const ProductsQuery = z.object({ currency: Currency });
+export const ProductsQuery = z.object({
+  currency: Currency,
+  deliveryCountry: Country.optional().describe(
+    "When given, each product also gets its price including this country's VAT",
+  ),
+});
 
 export const Product = z.object({
   id: z.string(),
@@ -100,6 +105,14 @@ export const Product = z.object({
     .int()
     .nullable()
     .describe('Excl. VAT; null when not sold in this currency'),
+  unitPriceInclVatMinor: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      'One unit including the VAT of `deliveryCountry`, exactly what a single unit costs at ' +
+        'checkout; null without `deliveryCountry` or a price in this currency',
+    ),
   inStock: z.number().int().describe('Units available now (never negative)'),
   backorderAllowed: z
     .boolean()

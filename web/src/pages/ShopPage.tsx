@@ -11,7 +11,7 @@ import { countryName, formatVatRate } from '../lib/format';
 
 export function ShopPage() {
   const customer = useCustomerProfile();
-  const products = useProducts(customer.orderCurrency);
+  const products = useProducts(customer.orderCurrency, customer.deliveryCountry);
   // Opening the shop reloads the coupons too: since the last visit an order may have reserved,
   // used or (on expiry) released one.
   useCustomer(customer.email);
@@ -37,9 +37,8 @@ export function ShopPage() {
       <Grid.Col span={{ base: 12, md: 8 }}>
         <Title order={2}>Shop</Title>
         <Text c="dimmed" size="sm" mb="md">
-          Prices in {customer.orderCurrency}, excluding VAT. Delivery to{' '}
-          {countryName[customer.deliveryCountry]}: {formatVatRate(customer.vatRateBps)} VAT is added
-          at checkout.
+          Prices in {customer.orderCurrency}, including {formatVatRate(customer.vatRateBps)} VAT for
+          delivery to {countryName[customer.deliveryCountry]}.
         </Text>
         <SimpleGrid cols={{ base: 1, xs: 2, lg: 3 }} spacing="md">
           {products.data.map((product) => (

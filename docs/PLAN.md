@@ -92,7 +92,6 @@ docs/     assumptions, architecture, decisions, AI log
 - Cancelling an unpaid order: today the customer simply does not pay and it expires after 10 minutes. Production: a "Cancel" button that runs the expiry code at once, so stock and the coupon are released immediately.
 - Cancelling only the backordered units of a paid order ("keep the 2 desks I got, cancel the 2 still owed"): needs partial refunds per line (ASSUMPTIONS #23 allows full refunds only).
 
-- Frontend: the catalogue shows prices excluding VAT, because VAT depends on the delivery country and is priced by the server at checkout. UK and Irish shops usually show prices including VAT; the API could return a VAT-inclusive display price per customer.
 - Frontend bundle is one ~200 kB (gzip) file. Polish: load pages lazily so the shop does not wait for the order pages.
 
 - Seed data: asked the recruiter. Until it arrives, use our own edge-case seed.

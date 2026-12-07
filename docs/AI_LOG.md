@@ -28,14 +28,16 @@
 
 ## Where the AI was wrong, and how it was caught
 
-| AI mistake                                                                                                | How it was caught                                            | Outcome                                                                                         |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| Said Prisma was weak at atomic conditional updates                                                        | The AI corrected its own claim in a follow-up comparison     | `updateMany` with a `where` condition is used for every state change                            |
-| Gave Prisma 6 migration steps for Prisma 7 (no automatic `prisma generate`)                               | I hit `Cannot read properties of undefined` while practising | `npm run db:migrate` now runs `generate` too                                                    |
-| Amended a commit I had already pushed                                                                     | The branch history tangled when I pulled                     | Rule: check whether a branch is pushed before rewriting history                                 |
-| Tried to undo a test change with `git checkout <file>`, which would have discarded other uncommitted work | Blocked by Claude Code's permission system                   | Changes are reverted by editing them back                                                       |
-| Assumed BullMQ fails fast when Redis is down                                                              | A test it wrote timed out                                    | 3-second limit per job add ([5](#5-outbox-relay-a-production-hang-found-by-a-test))             |
-| Wrote payment race tests that passed without really racing                                                | Mutation checks, and counting which side won each race       | Stronger and jittered race tests ([7](#7-payments-race-tests-that-passed-for-the-wrong-reason)) |
+| AI mistake                                                                                                | How it was caught                                            | Outcome                                                                                               |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Said Prisma was weak at atomic conditional updates                                                        | The AI corrected its own claim in a follow-up comparison     | `updateMany` with a `where` condition is used for every state change                                  |
+| Gave Prisma 6 migration steps for Prisma 7 (no automatic `prisma generate`)                               | I hit `Cannot read properties of undefined` while practising | `npm run db:migrate` now runs `generate` too                                                          |
+| Amended a commit I had already pushed                                                                     | The branch history tangled when I pulled                     | Rule: check whether a branch is pushed before rewriting history                                       |
+| Tried to undo a test change with `git checkout <file>`, which would have discarded other uncommitted work | Blocked by Claude Code's permission system                   | Changes are reverted by editing them back                                                             |
+| Assumed BullMQ fails fast when Redis is down                                                              | A test it wrote timed out                                    | 3-second limit per job add ([5](#5-outbox-relay-a-production-hang-found-by-a-test))                   |
+| Wrote payment race tests that passed without really racing                                                | Mutation checks, and counting which side won each race       | Stronger and jittered race tests ([7](#7-payments-race-tests-that-passed-for-the-wrong-reason))       |
+| Argued backordered units “cannot have shipped”, so a refund may release them all                          | I asked about a delivery arriving before the refund          | Release capped at zero stock ([9](#9-refunds-and-backorders-an-ai-argument-that-was-only-half-right)) |
+| Accepted (and documented) a penny difference between the shown price and the charged price                | I asked whether they could always agree                      | VAT and discounts rounded per unit ([10](#10-prices-we-should-be-careful-with-numbers))               |
 
 ## Selected interactions
 
@@ -159,6 +161,14 @@ Also run once by hand with the real API and worker processes: a declined payment
 - **My evaluation:** The second half was wrong as stated. If the supplier delivers stock after the order, the backordered unit can ship too. Releasing it then would show a desk for sale that is already in the customer's home. When I pointed out the case, the AI agreed and changed the rule. A backorder is only owed while stock is below zero, so a refund releases at most that much and never raises stock above zero.
 - **Decision:** Release backorders on refund, capped at zero. Without a fulfilment module this is the safe middle: in the common case it clears the debt exactly, and at worst it leaves a little debt on the books. It never creates stock that may not exist.
 - **Verification:** Two tests: a desk order with one unit backordered (stock −1 → 0, the units that were in stock stay sold), and one where a delivery arrived before the refund (−2 + 1 → 0, not +1). Mutation checks: removing the cap, the release or the backorder-only filter each fails a test.
+
+### 10. Prices: "we should be careful with numbers"
+
+- **Task:** Show catalogue prices including VAT.
+- **AI proposed:** Calculate the shop price with the same rule as a one-unit line, so one item costs exactly the shown price. For several items it accepted a penny difference (VAT was rounded once per line), documented it in the assumptions and pinned it with a test: three £3.33 candles shown at £4.00 each cost £11.99.
+- **My evaluation:** Documenting a mismatch is not the same as fixing it. A customer who sees £4.00 and pays £11.99 for three, not £12.00, stops trusting the numbers, and a reviewer would notice. I asked whether the shown price and the charged price could always agree.
+- **Decision:** Round discount and VAT per unit, then multiply by the quantity. HMRC allows per-unit or per-line calculation if it is consistent, so this is a legitimate rule, and the shop window, the cart, the order and the email now always agree.
+- **Verification:** A test over both countries, five prices and several quantities checks that n items cost exactly n × the shop price. The old per-line tests were rewritten on purpose, not adjusted until green. Mutation check: putting per-line rounding back fails 4 tests.
 
 <!--
 Template for new entries:

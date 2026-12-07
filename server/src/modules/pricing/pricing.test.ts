@@ -4,6 +4,7 @@ import {
   assertCouponUsable,
   priceOrder,
   unitPriceFor,
+  unitPriceInclVat,
   type CouponCandidate,
   type PricingInput,
   type PricingLineInput,
@@ -82,7 +83,7 @@ describe('priceOrder: VAT by delivery country', () => {
     expect(order.vatMinor).toBe(11477); // 49900 × 23%
   });
 
-  it('multiplies by quantity before applying VAT', () => {
+  it('applies VAT to each unit and multiplies by the quantity', () => {
     const order = priceOrder(gbOrder({ lines: [headphones] }));
     expect(order.lines[0]).toMatchObject({ netMinor: 15998, vatMinor: 3200, totalMinor: 19198 });
   });
@@ -131,7 +132,7 @@ describe('priceOrder: coupons', () => {
   });
 });
 
-describe('priceOrder: rounding (half-up, per line)', () => {
+describe('priceOrder: rounding (half-up, per unit)', () => {
   const candle: PricingLineInput = {
     productId: 'prd_009',
     productName: 'Scented Candle',
@@ -140,9 +141,16 @@ describe('priceOrder: rounding (half-up, per line)', () => {
     quantity: 1,
   };
 
-  it('rounds VAT per line', () => {
+  it('rounds VAT per unit', () => {
     const order = priceOrder(gbOrder({ lines: [candle] }));
     expect(order.lines[0]).toMatchObject({ vatMinor: 67, totalMinor: 400 }); // 66.6 → 67
+  });
+
+  it('rounds per unit, not per line: 3 candles cost 3 × £4.00', () => {
+    const order = priceOrder(gbOrder({ lines: [{ ...candle, quantity: 3 }] }));
+    // Per line it would be VAT round(199.8) = 200 and a total of £11.99.
+    expect(order.lines[0]).toMatchObject({ netMinor: 999, vatMinor: 201, totalMinor: 1200 });
+    expectConsistent(order);
   });
 
   it('rounds an exact half up (IE VAT on 50 = 11.5 → 12)', () => {
@@ -162,6 +170,18 @@ describe('priceOrder: rounding (half-up, per line)', () => {
     );
     // discount 33.3 → 33, taxable 300, VAT 60
     expect(order.lines[0]).toMatchObject({ discountMinor: 33, vatMinor: 60, totalMinor: 360 });
+    expectConsistent(order);
+  });
+
+  it('rounds the discount per unit too', () => {
+    const order = priceOrder(
+      gbOrder({
+        lines: [{ ...candle, quantity: 3 }],
+        coupon: { code: 'X', discountPercentage: 10, category: null },
+      }),
+    );
+    // Per unit: discount 33, VAT 60, total 360; × 3. (Per line: discount round(99.9) = 100.)
+    expect(order.lines[0]).toMatchObject({ discountMinor: 99, vatMinor: 180, totalMinor: 1080 });
     expectConsistent(order);
   });
 });
@@ -194,6 +214,39 @@ describe('unitPriceFor', () => {
 
   it('returns null when the product is not sold in that currency', () => {
     expect(unitPriceFor(hub, 'EUR')).toBeNull();
+  });
+});
+
+describe('unitPriceInclVat (shop window price)', () => {
+  it("adds the delivery country's VAT", () => {
+    expect(unitPriceInclVat(1299, 'GB')).toBe(1559); // £12.99 + 20% = £15.588 → £15.59
+    expect(unitPriceInclVat(1499, 'IE')).toBe(1844); // €14.99 + 23% = €18.4377 → €18.44
+  });
+
+  it('is exactly what one unit costs at checkout', () => {
+    for (const deliveryCountry of ['GB', 'IE'] as const) {
+      for (const unitPriceMinor of [333, 1299, 49900, 7999, 50]) {
+        const order = priceOrder(
+          gbOrder({ deliveryCountry, lines: [{ ...mug, unitPriceMinor, quantity: 1 }] }),
+        );
+        expect(unitPriceInclVat(unitPriceMinor, deliveryCountry)).toBe(order.totalMinor);
+      }
+    }
+  });
+
+  it('n units cost exactly n × the shop window price', () => {
+    for (const deliveryCountry of ['GB', 'IE'] as const) {
+      for (const unitPriceMinor of [333, 1299, 49900, 7999, 50]) {
+        for (const quantity of [2, 3, 7]) {
+          const order = priceOrder(
+            gbOrder({ deliveryCountry, lines: [{ ...mug, unitPriceMinor, quantity }] }),
+          );
+          expect(order.totalMinor).toBe(
+            quantity * unitPriceInclVat(unitPriceMinor, deliveryCountry),
+          );
+        }
+      }
+    }
   });
 });
 

@@ -49,7 +49,7 @@ The start screen offers the five seed customers. Each one shows a different rule
 | **Priya Shah**   | Lives in the UK but pays in EUR; some products are not sold in EUR                                      |
 | **Tom Clarke**   | `LOYAL50`: 50% off the whole order                                                                      |
 
-1. **Shop as Alice.** Add the Oak Dining Table and Wireless Headphones, choose `FURNITURE20`: only the table is discounted. The cart is priced by the server, the same code that prices the order.
+1. **Shop as Alice.** Prices include the VAT of her delivery country (compare with Seán: same mug, 23% Irish VAT). Add the Oak Dining Table and Wireless Headphones, choose `FURNITURE20`: only the table is discounted. The cart is priced by the server, the same code that prices the order.
 2. **Backorders.** Add 4 Standing Desks (2 in stock): the cart says 2 will ship later. Add the Walnut Bookshelf: the + button stops at the last one.
 3. **Place the order.** Stock and the coupon are reserved for 10 minutes; the order page counts down.
 4. **Pay with "Card declined"**, then with **"Card approved"**. The mock provider answers after about 1.5 seconds with a signed webhook; the page updates on its own.
@@ -105,7 +105,7 @@ sequenceDiagram
 | A crash between "save" and "send the email" | Transactional outbox; job id = outbox id, so the email is queued once even if the relay crashes and retries.                                 |
 | Email provider down                         | 8 attempts with exponential backoff (about 10 minutes). The order stays paid; a final failure is marked for follow-up.                       |
 | A payment that arrives after the deadline   | Counted if the order was still waiting; refunded automatically if the expiry job cancelled it first ([assumption #20](docs/ASSUMPTIONS.md)). |
-| Rounding errors                             | Money in integer minor units (pence, cents); discount and VAT per line, rounded half-up.                                                     |
+| Rounding errors                             | Money in integer minor units (pence, cents); discount and VAT rounded half-up per unit, so n items cost exactly n × the shown price.         |
 
 Each protection has a test, and each of those tests was checked by removing the protection on purpose and watching it fail ([AI log, entry 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)).
 
@@ -115,7 +115,7 @@ Each protection has a test, and each of those tests was checked by removing the 
 npm test            # needs `npm run infra:up`; uses its own *_test database
 ```
 
-- **Server: 130 tests** against real PostgreSQL, Redis and Mailpit: pricing and VAT, concurrent orders for the last item, coupon races, idempotency, payment and expiry races, webhook signatures and duplicates, email retries, refunds, and end-to-end runs through the worker (including a real email over SMTP).
+- **Server: 136 tests** against real PostgreSQL, Redis and Mailpit: pricing and VAT, concurrent orders for the last item, coupon races, idempotency, payment and expiry races, webhook signatures and duplicates, email retries, refunds, and end-to-end runs through the worker (including a real email over SMTP).
 - **Web: 17 tests** for the cart rules and the order page states.
 - **CI** runs formatting, lint, type checks, the web build and all tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
