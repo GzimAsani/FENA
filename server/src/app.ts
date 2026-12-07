@@ -22,7 +22,9 @@ import { registerQueueDashboard } from './queue/dashboard.js';
 import { closeQueues, createQueues } from './queue/queues.js';
 import { createRedisConnection } from './queue/redis.js';
 
-export async function buildApp(options: { logger?: FastifyServerOptions['logger'] } = {}) {
+export async function buildApp(
+  options: { logger?: FastifyServerOptions['logger']; queueDashboard?: boolean } = {},
+) {
   const app = Fastify({ logger: options.logger ?? false }).withTypeProvider<ZodTypeProvider>();
 
   // zod schemas validate requests and serialise responses
@@ -66,7 +68,10 @@ export async function buildApp(options: { logger?: FastifyServerOptions['logger'
   await app.register(paymentRoutes);
   await app.register(refundRoutes);
   await app.register(webhookRoutes);
-  await registerQueueDashboard(app, queues);
+  // An admin tool without a login: never exposed on a production API unless asked for.
+  const queueDashboard =
+    options.queueDashboard ?? config.QUEUE_DASHBOARD_ENABLED ?? config.NODE_ENV !== 'production';
+  if (queueDashboard) await registerQueueDashboard(app, queues);
 
   return app;
 }

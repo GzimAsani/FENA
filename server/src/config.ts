@@ -19,6 +19,11 @@ const Env = z.object({
   PAYMENT_WEBHOOK_SECRET: z.string().min(16),
   /** Where the mock provider (worker) delivers its webhooks: the API's webhook endpoint. */
   PAYMENT_WEBHOOK_URL: z.url().default('http://localhost:3000/webhooks/payment-provider'),
+  /**
+   * Bull Board (/admin/queues) can retry and delete jobs and has no login. Default: on in
+   * development and tests, off in production. Turn it on only behind admin auth or a private network.
+   */
+  QUEUE_DASHBOARD_ENABLED: z.stringbool().optional(),
 });
 
 export const config = Env.parse(process.env);

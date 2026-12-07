@@ -130,16 +130,18 @@ sequenceDiagram
 
 ### Implemented, simulated, and needed for production
 
-| Part                 | Locally                                                                                                     | Before production                                                                      |
-| -------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| API and worker       | **Implemented**: two entry points of one codebase (`src/api.ts`, `src/worker.ts`)                           | Container images; several instances of each                                            |
-| Queues and schedules | **Implemented**: BullMQ on Redis, transactional outbox, expiry as a job schedule                            | Managed Redis with persistence                                                         |
-| Database             | **Implemented**: PostgreSQL in Docker, Prisma migrations                                                    | Managed PostgreSQL with standby, backups, connection pooling                           |
-| Payment provider     | **Simulated** inside the worker: answers after ~1.5 s with an HMAC-signed webhook, same event id on retries | Real provider SDK and webhooks; reconciliation job                                     |
-| Refunds              | **Simulated** by the same mock provider; always succeed                                                     | Provider refund API; handling of failed refunds                                        |
-| Email                | **Simulated**: real SMTP into Mailpit, with an optional failure rate to show retries                        | Transactional email service (SPF/DKIM, bounce handling)                                |
-| Customer identity    | **Simulated**: the customer types their email (authentication is out of scope)                              | The shop's existing login session                                                      |
-| Operations           | **Implemented**: JSON logs, `/health` and `/ready`, Bull Board, CI                                          | Log aggregation, metrics and alerts, Bull Board behind admin auth, deployment pipeline |
+| Part                 | Locally                                                                                                     | Before production                                                                                                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API and worker       | **Implemented**: two entry points of one codebase (`src/api.ts`, `src/worker.ts`)                           | Container images; several instances of each                                                                                                                                                                                                             |
+| Queues and schedules | **Implemented**: BullMQ on Redis, transactional outbox, expiry as a job schedule                            | Managed Redis with persistence                                                                                                                                                                                                                          |
+| Database             | **Implemented**: PostgreSQL in Docker, Prisma migrations                                                    | Managed PostgreSQL with standby, backups, connection pooling                                                                                                                                                                                            |
+| Payment provider     | **Simulated** inside the worker: answers after ~1.5 s with an HMAC-signed webhook, same event id on retries | Real provider API, called with the payment attempt id as its **idempotency key** (a timed-out charge request must never charge twice); hosted card entry with 3-D Secure, so card data never touches our servers; reconciliation job for stuck attempts |
+| Refunds              | **Simulated** by the same mock provider; always succeed                                                     | Provider refund API with the refund id as idempotency key; handling of failed refunds                                                                                                                                                                   |
+| Email                | **Simulated**: real SMTP into Mailpit, with an optional failure rate to show retries                        | Transactional email API with an idempotency key (SMTP can't prevent a duplicate after a crash); SPF/DKIM/DMARC; bounce handling                                                                                                                         |
+| Customer identity    | **Simulated**: the customer types their email (authentication is out of scope)                              | The shop's existing login session                                                                                                                                                                                                                       |
+| Operations           | **Implemented**: JSON logs, `/health` and `/ready`, Bull Board, CI                                          | Log aggregation, metrics and alerts, Bull Board behind admin auth, deployment pipeline                                                                                                                                                                  |
+
+The mock provider is real HTTP with real signatures, so it proves everything on **our side of the webhook**: forged and old events rejected, duplicates applied once, results delivered late when the API was down, exact amounts enforced. It cannot prove the other direction, **our call to the provider**, which in the mock is a step inside our own worker.
 
 ### Designed for the production concerns in the brief
 
@@ -170,20 +172,20 @@ Every business rule the brief left open (coupons, stock reservation, expiry, lat
 
 **What makes it safe**
 
-| Risk                                        | Protection                                                                                                                                                                 |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Two customers buy the last item             | One atomic `UPDATE … WHERE inStock >= quantity`: exactly one wins. Same pattern for coupons.                                                                               |
-| A double click or a retried request         | `Idempotency-Key` on create order, pay and refund: a retry returns the first response; the same key with a different body is refused.                                      |
-| Paid twice, or paid and expired at once     | Row lock when a payment starts; conditional `pending → paid` / `pending → expired`: whichever commits first wins.                                                          |
-| A fake or replayed "payment succeeded"      | HMAC-SHA256 signature over the raw body and a timestamp (5-minute window); each event id is processed once (inbox table).                                                  |
-| A crash between "save" and "send the email" | Transactional outbox; job id = outbox id, so the email is queued once even if the relay crashes and retries.                                                               |
-| Email provider down                         | 8 attempts with exponential backoff (about 10 minutes). The order stays paid. After that the job stays in Bull Board's failed list for 7 days, and "Retry" there sends it. |
-| A payment that arrives after the deadline   | Counted if the order was still waiting; refunded automatically if the expiry job cancelled it first ([assumption #20](docs/ASSUMPTIONS.md)).                               |
-| Rounding errors                             | Money in integer minor units (pence, cents); discount and VAT rounded half-up per unit, so n items cost exactly n × the shown price.                                       |
+| Risk                                          | Protection                                                                                                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Two customers buy the last item               | One atomic `UPDATE … WHERE inStock >= quantity`: exactly one wins. Same pattern for coupons.                                                                                               |
+| A double click or a retried request           | `Idempotency-Key` on create order, pay and refund: a retry returns the first response; the same key with a different body is refused.                                                      |
+| Paid twice, or paid and expired at once       | Row lock when a payment starts; conditional `pending → paid` / `pending → expired`: whichever commits first wins.                                                                          |
+| A fake, replayed or wrong "payment succeeded" | HMAC-SHA256 signature over the raw body and a timestamp (5-minute window); each event id is processed once (inbox table); the amount and currency must match what was charged or refunded. |
+| A crash between "save" and "send the email"   | Transactional outbox; job id = outbox id, so the email is queued once even if the relay crashes and retries.                                                                               |
+| Email provider down                           | 8 attempts with exponential backoff (about 10 minutes). The order stays paid. After that the job stays in Bull Board's failed list for 7 days, and "Retry" there gives it one more try.    |
+| A payment that arrives after the deadline     | Counted if the order was still waiting; refunded automatically if the expiry job cancelled it first ([assumption #20](docs/ASSUMPTIONS.md)).                                               |
+| Rounding errors                               | Money in integer minor units (pence, cents); discount and VAT rounded half-up per unit, so n items cost exactly n × the shown price.                                                       |
 
 ## Known limitations
 
-- **No authentication.** The email identifies the customer, as the brief allows, so anyone who knows an email can see that customer's orders ([assumption #1](docs/ASSUMPTIONS.md)). Bull Board is open too.
+- **No authentication or authorisation.** The email identifies the customer, as the brief allows ([assumption #1](docs/ASSUMPTIONS.md)). So every order endpoint trusts the caller: anyone can list a customer's orders by customer id (the seed ids are sequential, e.g. `cus_001`), and anyone who knows an order id can pay or **refund** it. Production needs the customer from a login session and an ownership check on every order endpoint. Bull Board is switched off in production by default (`QUEUE_DASHBOARD_ENABLED`).
 - **Order actions are limited to pay and full refund.** An unpaid order cannot be cancelled early (it expires), and refunding only some items is not possible.
 - **The mock provider's refunds always succeed**; a failed refund is not handled.
 - **A payment stuck in `processing`** (the provider never answers) blocks new attempts until the order expires. Production needs a reconciliation job.
@@ -204,7 +206,7 @@ The tests focus on where an orders system loses money or trust: prices, concurre
 - **Integration** against real PostgreSQL and Redis: two customers buying the last item, the same coupon in two orders, idempotent retries, payment vs expiry races, duplicate and forged webhooks, late payments, email retries and final failure, refunds, backorders.
 - **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
 
-**Server: 137 tests. Web: 17 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build and all tests on every pull request ([workflow](.github/workflows/ci.yml)).
+**Server: 141 tests. Web: 18 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build and all tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Production readiness
 
@@ -212,15 +214,15 @@ What I would add before running this for real customers:
 
 - **Deployment.** Container images for the API and the worker; the web app as static files on a CDN. Database migrations (`prisma migrate deploy`) as a release step before new code starts, written to be backward compatible. Both processes already stop cleanly on `SIGTERM`, and `/ready` checks PostgreSQL and Redis for the load balancer.
 - **Data.** Managed PostgreSQL with a standby, point-in-time backups and a tested restore; connection pooling as instances grow. Managed Redis with persistence and `noeviction`, so queued jobs are never dropped.
-- **Integrations.** A real payment provider (its webhook secret in a secrets manager, rotated) and a reconciliation job for attempts stuck in `processing`; a transactional email service with bounce handling.
-- **Security.** Customers from the shop's login session; Bull Board behind admin auth; rate limits on checkout and payment endpoints; secrets from a secrets manager, not files; dependency scanning in CI; a retention policy for personal data (emails in orders and notifications).
+- **Integrations.** A real payment provider: charge and refund requests sent with our attempt or refund id as the provider's idempotency key, hosted card entry with 3-D Secure, its webhook secret in a secrets manager (rotated), handling of refund failures, and a reconciliation job for attempts stuck in `processing`. A transactional email API with idempotency keys and bounce handling.
+- **Security.** Customers from the shop's login session, and an ownership check on every order endpoint (only the customer who placed an order can see, pay or refund it); opaque customer ids; Bull Board behind admin auth; rate limits on checkout and payment endpoints; secrets from a secrets manager, not files; dependency scanning in CI; a retention policy for personal data (emails in orders and notifications).
 - **Monitoring and alerts.** Collect the JSON logs centrally. Alert on: outbox rows waiting too long, jobs in the failed list, emails marked failed, payments in `processing` for more than a few minutes, webhook errors, API error rate and latency.
 - **Housekeeping.** Scheduled jobs to delete old idempotency keys, processed webhook ids and published outbox rows.
 - **Testing.** Browser end-to-end tests of the tour in CI; a load test of checkout and the webhook endpoint.
 
 ## AI-assisted development
 
-I used Claude Code throughout: to analyse the brief and list its open questions, compare technical options, implement one reviewed feature branch at a time, and review and test the result. I treated its output like a colleague's pull request: read it, questioned it, and verified it with tests, including tests checked by breaking the code on purpose.
+I used Claude Code throughout: to analyse the brief and list its open questions, compare technical options, and implement one reviewed feature branch at a time. Before submitting, I ran a structured review with it, one question at a time (requirements vs assumptions, failure modes, the smallest design, claims against evidence, invariants, risks, what the simulations prove); it found and fixed a missing currency check, an admin dashboard exposed in production and two untested invariants. I treated its output like a colleague's pull request: read it, questioned it, and verified it with tests, including tests checked by breaking the code on purpose.
 
 [docs/AI_LOG.md](docs/AI_LOG.md) has the working rules I gave it, real prompts, and the cases where it was wrong and how that was caught (for example race tests that passed without racing, a refund rule that was only half right, and prices that could differ by a penny from what was charged).
 

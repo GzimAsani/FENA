@@ -220,6 +220,35 @@ describe('POST /orders: races between customers', () => {
 });
 
 describe('reading orders', () => {
+  it('keeps the prices it was created with when the catalogue price changes', async () => {
+    const cart = {
+      email: alice,
+      items: [{ productId: 'prd_001', quantity: 2 }], // oak table
+      couponCode: 'WELCOME10',
+    };
+    const created = await placeOrder(app, cart);
+    expect(created.statusCode).toBe(201);
+    const order = created.json() as { id: string; totalMinor: number };
+
+    // The shop raises the price of the table after the order was placed.
+    await prisma.product.update({ where: { id: 'prd_001' }, data: { priceGbpMinor: 99_900 } });
+    const newQuote = (await postJson(app, '/orders/quote', cart)).json() as { totalMinor: number };
+    expect(newQuote.totalMinor).not.toBe(order.totalMinor); // the change took effect...
+
+    // ...but the existing order, and what the customer is asked to pay, stay as they were.
+    const reloaded = await app.inject({ method: 'GET', url: `/orders/${order.id}` });
+    expect(reloaded.json()).toEqual(created.json());
+    const payment = await postJson(
+      app,
+      `/orders/${order.id}/payments`,
+      { simulate: 'success' },
+      { 'idempotency-key': randomUUID() },
+    );
+    const attempt = (payment.json() as { paymentAttempts: Array<{ amountMinor: number }> })
+      .paymentAttempts[0];
+    expect(attempt?.amountMinor).toBe(order.totalMinor);
+  });
+
   it('returns order details by id', async () => {
     const created = (
       await placeOrder(app, { email: alice, items: [{ productId: 'prd_004', quantity: 2 }] })

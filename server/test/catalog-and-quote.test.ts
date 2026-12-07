@@ -2,7 +2,7 @@
 // Data comes from prisma/seed-data; the comments name the seed edge case each test relies on.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Product } from '@fena/shared';
-import type { App } from '../src/app.js';
+import { buildApp, type App } from '../src/app.js';
 import { prisma } from '../src/db.js';
 import { createTestApp, errorCode, postJson, resetData } from './helpers.js';
 
@@ -259,6 +259,19 @@ describe('POST /orders/quote: business rule violations', () => {
 });
 
 describe('API conventions', () => {
+  it('mounts the queue dashboard only when enabled (it has no login)', async () => {
+    expect((await app.inject({ method: 'GET', url: '/admin/queues' })).statusCode).toBe(200);
+
+    const production = await buildApp({ queueDashboard: false });
+    try {
+      expect((await production.inject({ method: 'GET', url: '/admin/queues' })).statusCode).toBe(
+        404,
+      );
+    } finally {
+      await production.close();
+    }
+  });
+
   it('answers unknown routes with the standard error shape', async () => {
     const res = await app.inject({ method: 'GET', url: '/nope' });
     expect(res.statusCode).toBe(404);

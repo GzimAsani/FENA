@@ -43,8 +43,11 @@ export const formatCountdown = (seconds: number) =>
  * the order waits for payment (to notice expiry), and never once nothing can change any more.
  */
 export function pollInterval(order: Order): number | false {
-  const waitingOnProvider =
-    lastAttempt(order)?.status === 'processing' || order.refund?.status === 'pending';
+  // An attempt only matters while the order can still be paid: once it has expired, a stuck
+  // attempt (the provider never answered) must not keep the page polling forever.
+  const paymentOnItsWay =
+    order.paymentStatus === 'pending' && lastAttempt(order)?.status === 'processing';
+  const waitingOnProvider = paymentOnItsWay || order.refund?.status === 'pending';
   const emailOnItsWay = order.notifications.some((n) => n.status === 'pending');
   if (waitingOnProvider || emailOnItsWay) return 1000;
   if (order.paymentStatus === 'pending') return 5000;

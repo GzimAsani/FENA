@@ -5,9 +5,9 @@ In a real team I would confirm the items marked **(PM)** with the Product Manage
 
 ## Customers and identity
 
-1. **Email identifies the customer. It is not authentication.** The email is trimmed and lower-cased before the lookup. Authentication is out of scope in the brief. Known risk: anyone who knows an email can see that customer's orders. In production the customer would come from the existing auth session, not from a typed email.
+1. **Email identifies the customer. It is not authentication.** The email is trimmed and lower-cased before the lookup. Authentication is out of scope in the brief. Known risk: there is no authorisation, so anyone who knows an email or a customer id can see that customer's orders, and anyone who knows an order id can pay or refund it. In production the customer would come from the existing auth session, not from a typed email.
 2. **Currency comes from `orderCurrency` and VAT from `deliveryCountry`, independently.** An IE customer paying in GBP is valid: they are charged GBP prices plus Irish VAT. The server always reads both from the customer record and never trusts the browser.
-3. **Only GB and IE are supported.** An order for a customer with any other delivery country is rejected.
+3. **Only GB and IE are supported.** The database only accepts these two delivery countries, and VAT rates exist only for them, so an order for any other country cannot be created.
 
 ## Products, prices and stock
 
@@ -15,13 +15,13 @@ In a real team I would confirm the items marked **(PM)** with the Product Manage
 5. **Prices are copied onto the order lines when the order is created.** Later catalogue price changes do not affect existing orders. The VAT rate is copied too.
 6. **Stock is reserved when the order is created, not when it is paid.** This means a customer cannot pay for an item that someone else bought in the meantime. The reservation is released when the order expires.
 7. **`allowSellingWhenOutOfStock = true` allows `inStock` to go negative.** A negative number means units on backorder, the same model Shopify uses for "continue selling when out of stock". Otherwise an order fails if stock is insufficient, and the decrement is atomic so two buyers cannot both get the last item.
-8. **Quantity is a whole number from 1 to 99 per product.** The upper limit is a sanity limit **(PM)**. If the same product is sent twice in one cart, the lines are merged first, so an order has one line per product.
+8. **Quantity is a whole number from 1 to 99 per product, with at most 50 different products per order.** Both limits are sanity limits **(PM)**. If the same product is sent twice in one cart, the lines are merged first, so an order has one line per product.
 9. **A refund does not put items back in stock automatically.** A refund returns the money, not the goods: the items may have shipped, been kept or been thrown away. Restocking belongs to a returns process, which is out of scope **(PM)**. The exception is **backordered units**: they are no longer owed, so a completed refund reduces the backorder. Stock never goes above zero this way, because if new stock arrived in the meantime, the unit may have shipped too.
 
 ## Pricing, VAT and coupons
 
-10. **Standard VAT rates: GB 20%, IE 23%.** They are stored as configuration in basis points (2000 and 2300), not hard-coded in the calculation.
-11. **All money is integer minor units, rounded per unit:** for one unit, `discount = round(unit × pct)` → `taxable = unit − discount` → `vat = round(taxable × rate)`; a line is that times the quantity. Order totals are sums of the line values. Rounding is half-up **(PM / finance)**. HMRC guidance allows VAT to be calculated per unit or per line, as long as one method is used consistently. Per unit was chosen so that **n items always cost exactly n × the price shown in the shop**: three £3.33 candles show as £4.00 each and cost £12.00. (Per line they would cost £11.99, because 20% of £9.99 rounds to £2.00 while 3 × 20% of £3.33 rounds to 3 × £0.67.) The shop window shows each unit price **including** the VAT of the customer's delivery country, because UK and Irish shops quote consumers VAT-inclusive prices.
+10. **Standard VAT rates: GB 20%, IE 23%.** They live in one table in the pricing module (`VAT_RATES_BPS`, in basis points: 2000 and 2300), separate from the calculation. A rate change is a one-line change and does not affect existing orders, because each order stores the rate it was priced with.
+11. **All money is integer minor units, rounded per unit:** for one unit, `discount = round(unit × pct)` → `taxable = unit − discount` → `vat = round(taxable × rate)`; a line is that times the quantity. Order totals are sums of the line values. Rounding is half-up **(PM / finance)**. HMRC's VAT Notice 700 describes both a per-line (§17.5.1) and a per-unit (§17.5.2) calculation, and for retailers (§17.6) allows each VAT calculation to be rounded up or down, but never the VAT figure down only; half-up to the nearest penny per unit fits both. Irish Revenue's rounding rules were not checked. Per unit was chosen so that **n items always cost exactly n × the price shown in the shop**: three £3.33 candles show as £4.00 each and cost £12.00. (Per line they would cost £11.99, because 20% of £9.99 rounds to £2.00 while 3 × 20% of £3.33 rounds to 3 × £0.67.) The shop window shows each unit price **including** the VAT of the customer's delivery country, because UK and Irish shops quote consumers VAT-inclusive prices.
 12. **Discounts are applied before VAT.** This is the standard treatment for a discount given at the time of sale.
 13. **One coupon per order.** It must belong to the ordering customer, must not be `expired`, and must not be used or reserved by another order.
 14. **A coupon with a category discounts only the lines in that category. A coupon with `category: null` discounts the whole order.** A category coupon is rejected if the cart has no items in its category, so the customer is told instead of seeing a silent zero discount.
@@ -44,10 +44,18 @@ In a real team I would confirm the items marked **(PM)** with the Product Manage
 
 24. **The confirmation email is sent after payment, asynchronously, with retries.** A delivery failure never changes the payment or order status. After the final retry fails, the notification is marked `failed` and stays visible for manual follow-up. The "we owe this customer an email" record is created in the same transaction as the payment, so it cannot be lost. Delivery is at least once: if the worker crashes after the mail server accepted the email but before recording it, the retry sends it again with the same `Message-ID`. No system can make an SMTP send and a database write a single step. Production would use an email API that accepts an idempotency key.
 
+## Not covered by the brief
+
+These rules are implicit in the code; they are written down so they are decisions, not accidents.
+
+25. **No delivery costs.** An order's total is the goods plus VAT. Shipping charges, and the VAT on them, would change every total **(PM)**.
+26. **Unpaid orders hold their stock for the full 10 minutes, with no limit on how many unpaid orders a customer can have.** Someone could keep a scarce product unavailable by placing orders and never paying. Options: a limit on open unpaid orders per customer, a shorter window for low-stock products, or rate limiting **(PM)**.
+27. **The only order actions are paying and a full refund.** An unpaid order cannot be cancelled early (it expires after 10 minutes), and the backordered units of a paid order cannot be cancelled on their own (that would need partial refunds, out of scope in the brief) **(PM)**.
+
 ## API conventions
 
 - **Errors** always have the shape `{ "error": { "code", "message", "details?" } }`. Clients should rely on `code` (e.g. `COUPON_EXPIRED`), never on the message text.
 - **400** means the request is malformed (it fails schema validation). **422** means it is valid but breaks a business rule (unknown customer in a quote, insufficient stock, expired coupon). **404** means the requested resource does not exist. **409** means the resource's current state forbids the action (paying an expired or already paid order, or paying while another payment is in progress).
 - **Creating an order requires an `Idempotency-Key` header**, one per checkout attempt (e.g. a UUID generated when the checkout page opens). A retry with the same key and body returns the original order (`Idempotent-Replayed: true`) instead of creating a second one. The same key with a different body is rejected (`IDEMPOTENCY_KEY_REUSED`). Only successful responses are stored, so after a failure (e.g. sold out) the customer can change the cart and retry. Keys would be deleted after 24 hours in production (not implemented yet).
-- **Orders are listed by customer id** (`GET /customers/:id/orders`), not `?email=`, so personal data stays out of URLs and logs.
+- **Orders are listed by customer id** (`GET /customers/:id/orders`), not `?email=`, so personal data stays out of URLs and logs. **Trade-off found in review:** the seed's customer ids are sequential (`cus_001`…), so without authentication every customer's orders can be listed by trying ids. That is acceptable only because the whole demo has no authentication (#1). In production the endpoint would be `GET /me/orders`, with the customer taken from the login session, so neither an email nor an id appears in the URL, and every order endpoint would check that the order belongs to that customer.
 - **A quote has no side effects.** Stock and coupons are only reserved when an order is created, so a quote can be out of date a moment later. Order creation re-checks everything inside its transaction.

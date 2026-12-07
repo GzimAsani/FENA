@@ -242,6 +242,28 @@ describe('webhook signature', () => {
     expect(errorCode(res)).toBe('UNKNOWN_PAYMENT');
     expect(await prisma.processedWebhookEvent.count()).toBe(0);
   });
+
+  it('pays an order only for the exact amount and currency that was charged (422 otherwise)', async () => {
+    const order = await newOrder();
+    const charge = await startPayment(order);
+
+    // Correctly signed, about a real attempt, but not what we asked the provider to charge.
+    for (const wrong of [
+      { amountMinor: charge.amountMinor - 1 },
+      { amountMinor: 100 },
+      { currency: 'EUR' as const },
+    ]) {
+      const res = await sendWebhook(chargeResultEvent({ ...charge, ...wrong }));
+      expect(res.statusCode).toBe(422);
+      expect(errorCode(res)).toBe('UNKNOWN_PAYMENT');
+    }
+    expect(await loadOrder(order.id)).toMatchObject({ paymentStatus: 'pending', paidAt: null });
+    expect(await prisma.processedWebhookEvent.count()).toBe(0);
+
+    // The rejected events did not block the real confirmation (same event id).
+    expect((await sendWebhook(chargeResultEvent(charge))).statusCode).toBe(200);
+    expect((await loadOrder(order.id)).paymentStatus).toBe('paid');
+  });
 });
 
 // ------------------------------------------------------------------ webhook outcomes
