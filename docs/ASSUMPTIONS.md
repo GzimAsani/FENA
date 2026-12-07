@@ -42,7 +42,7 @@ In a real team I would confirm the items marked **(PM)** with the Product Manage
 
 ## Notifications
 
-24. **The confirmation email is sent after payment, asynchronously, with retries.** A delivery failure never changes the payment or order status. After the final retry fails, the notification is marked `failed` and stays visible for manual follow-up.
+24. **The confirmation email is sent after payment, asynchronously, with retries.** A delivery failure never changes the payment or order status. After the final retry fails, the notification is marked `failed` and stays visible for manual follow-up. The "we owe this customer an email" record is created in the same transaction as the payment, so it cannot be lost. Delivery is at least once: if the worker crashes after the mail server accepted the email but before recording it, the retry sends it again with the same `Message-ID`. No system can make an SMTP send and a database write a single step. Production would use an email API that accepts an idempotency key.
 
 ## API conventions
 

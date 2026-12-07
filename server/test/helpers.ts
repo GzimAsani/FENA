@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import type { Order } from '@fena/shared';
 import { buildApp, type App } from '../src/app.js';
 import { prisma } from '../src/db.js';
 import { seedDatabase } from '../prisma/seed-lib.js';
+import { config } from '../src/config.js';
+import { chargeResultEvent } from '../src/modules/payments/mock-provider.js';
+import { SIGNATURE_HEADER, signWebhook } from '../src/modules/payments/signature.js';
 
 export async function createTestApp(): Promise<App> {
   const app = await buildApp();
@@ -41,3 +45,38 @@ export async function resetData() {
 
 export const errorCode = (res: { json: () => unknown }) =>
   (res.json() as { error: { code: string } }).error.code;
+
+/**
+ * Pays an order the way production does: start a payment, then deliver the provider's signed
+ * "charge succeeded" webhook. Returns the paid order.
+ */
+export async function payOrder(app: App, orderId: string): Promise<Order> {
+  const started = await postJson(
+    app,
+    `/orders/${orderId}/payments`,
+    { simulate: 'success' },
+    { 'idempotency-key': randomUUID() },
+  );
+  if (started.statusCode !== 202) throw new Error(`payment not started: ${started.body}`);
+  const attempt = (started.json() as Order).paymentAttempts.at(-1)!;
+  const body = JSON.stringify(
+    chargeResultEvent({
+      paymentAttemptId: attempt.id,
+      orderId,
+      amountMinor: attempt.amountMinor,
+      currency: attempt.currency,
+      simulate: 'success',
+    }),
+  );
+  const res = await app.inject({
+    method: 'POST',
+    url: '/webhooks/payment-provider',
+    headers: {
+      'content-type': 'application/json',
+      [SIGNATURE_HEADER]: signWebhook(config.PAYMENT_WEBHOOK_SECRET, body),
+    },
+    payload: body,
+  });
+  if (res.statusCode !== 200) throw new Error(`webhook rejected: ${res.body}`);
+  return (await app.inject({ method: 'GET', url: `/orders/${orderId}` })).json() as Order;
+}

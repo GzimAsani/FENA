@@ -5,6 +5,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { unprocessable } from '../../lib/errors.js';
 import { isUniqueViolation } from '../../lib/idempotency.js';
 import { addOutboxEvent } from '../../outbox/outbox.js';
+import { ORDER_CONFIRMATION } from '../notifications/notifications.service.js';
 import { formatMoney } from '../orders/orders.service.js';
 import type { ProviderEvent } from './provider-events.js';
 
@@ -89,7 +90,7 @@ async function onChargeSucceeded(tx: Tx, event: EventOf<'charge.succeeded'>, now
   if (paid.count === 1) {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: data.orderId },
-      select: { customerId: true, couponId: true },
+      select: { customerId: true, couponId: true, customerEmail: true },
     });
     if (order.couponId) {
       await tx.discountCoupon.updateMany({
@@ -109,6 +110,10 @@ async function onChargeSucceeded(tx: Tx, event: EventOf<'charge.succeeded'>, now
         data: { paymentAttemptId: attempt.id },
         createdAt: now,
       },
+    });
+    // "We owe this customer an email" is recorded together with the payment; the worker sends it.
+    await tx.notification.create({
+      data: { orderId: data.orderId, type: ORDER_CONFIRMATION, recipient: order.customerEmail },
     });
     await addOutboxEvent(tx, {
       type: 'order.paid',
