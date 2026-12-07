@@ -51,8 +51,16 @@ describe('GET /products', () => {
       (res.json() as { products: Array<{ id: string }> }).products.map((p) => [p.id, p]),
     );
 
-    expect(byId['prd_001']).toMatchObject({ unitPriceMinor: 57900, availability: 'in_stock' });
-    expect(byId['prd_002']).toMatchObject({ inStock: 0, availability: 'backorder' });
+    expect(byId['prd_001']).toMatchObject({
+      unitPriceMinor: 57900,
+      backorderAllowed: false,
+      availability: 'in_stock',
+    });
+    expect(byId['prd_002']).toMatchObject({
+      inStock: 0,
+      backorderAllowed: true,
+      availability: 'backorder',
+    });
     expect(byId['prd_005']).toMatchObject({ inStock: 0, availability: 'out_of_stock' });
     expect(byId['prd_006']).toMatchObject({
       unitPriceMinor: null, // GBP-only product

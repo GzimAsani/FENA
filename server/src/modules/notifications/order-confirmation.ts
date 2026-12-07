@@ -1,7 +1,7 @@
 // The order confirmation email: built only from the order's own snapshot (prices, VAT rate, coupon
 // as they were at purchase), so it always matches what the customer paid.
 import type { Order } from '@fena/shared';
-import { formatMoney } from '../orders/orders.service.js';
+import { formatMoney } from '@fena/shared';
 
 export interface EmailContent {
   subject: string;

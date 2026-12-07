@@ -19,6 +19,7 @@ export function toProductDto(product: ProductRow, currency: Currency): Product {
     currency,
     unitPriceMinor: unitPriceFor(product, currency),
     inStock: Math.max(product.inStock, 0), // negative stock = backorders, an internal detail
+    backorderAllowed: product.allowSellingWhenOutOfStock,
     availability: availabilityOf(product, currency),
   };
 }

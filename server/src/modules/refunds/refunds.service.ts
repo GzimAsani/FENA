@@ -1,10 +1,10 @@
 // Customer refunds: full refunds of paid orders, processed asynchronously by the payment provider.
 // The provider's confirmation arrives by webhook (payments/webhook-handler.ts, "refund.succeeded").
-import type { Order as OrderDto } from '@fena/shared';
+import { formatMoney, type Order as OrderDto } from '@fena/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { addOutboxEvent } from '../../outbox/outbox.js';
-import { formatMoney, getOrder } from '../orders/orders.service.js';
+import { getOrder } from '../orders/orders.service.js';
 
 /**
  * Requests a full refund inside the caller's transaction (see withIdempotency).

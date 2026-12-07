@@ -73,7 +73,7 @@ docs/     assumptions, architecture, decisions, AI log
 | Fri 4  | Pricing engine + unit tests, identify/products/quote, create order with reservations + idempotency | ✅                                                 |
 | Sat 5  | Day off                                                                                            |                                                    |
 | Sun 6  | Payments + mock provider + signed webhooks, outbox relay, email worker, expiry scheduler           | ✅ outbox, expiry; payments done Mon 7; email next |
-| Mon 7  | Payments (moved from Sun), email worker, refunds, GitHub Actions                                   | ✅ payments, email, refunds, CI                    |
+| Mon 7  | Payments (moved from Sun), email worker, refunds, GitHub Actions                                   | ✅ payments, email, refunds, CI; frontend started  |
 | Tue 8  | Frontend: identify, catalogue, cart/checkout, order list, order detail with timeline               |                                                    |
 | Wed 9  | Responsive polish, demo mode, README, architecture diagram, decisions, production readiness        |                                                    |
 | Thu 10 | Buffer: finish what is left, fresh-clone run-through, final review, submit                         |                                                    |
@@ -91,5 +91,8 @@ docs/     assumptions, architecture, decisions, AI log
 - Webhook inbox (`ProcessedWebhookEvent`) rows are never deleted: same cleanup job as idempotency keys (keep ≥ the provider's retry window).
 - Cancelling an unpaid order: today the customer simply does not pay and it expires after 10 minutes. Production: a "Cancel" button that runs the expiry code at once, so stock and the coupon are released immediately.
 - Cancelling only the backordered units of a paid order ("keep the 2 desks I got, cancel the 2 still owed"): needs partial refunds per line (ASSUMPTIONS #23 allows full refunds only).
+
+- Frontend: the catalogue shows prices excluding VAT, because VAT depends on the delivery country and is priced by the server at checkout. UK and Irish shops usually show prices including VAT; the API could return a VAT-inclusive display price per customer.
+- Frontend bundle is one ~200 kB (gzip) file. Polish: load pages lazily so the shop does not wait for the order pages.
 
 - Seed data: asked the recruiter. Until it arrives, use our own edge-case seed.
