@@ -104,7 +104,7 @@ An external review rated the submission 8.5/10 and named four improvements. Ahea
 | 2   | **Operational recovery:** a reconciliation job for payment attempts stuck in `processing`; retention jobs for idempotency keys, processed webhook ids and published outbox rows | Review point 3; Known limitations                                      | ✅ PR #21                                         |
 | 3   | **Pre-production blockers** in the README, identity first, with the ownership-check design                                                                                      | Review point 1: treat identity as a hard blocker                       | ✅ This PR                                        |
 | 4   | **Cancel an unpaid order early:** reuses the expiry code, so stock and coupon are released at once                                                                              | Brief 7.5 ("perform available order-related actions"); ASSUMPTIONS #27 | ✅ This PR                                        |
-| 5   | **Smaller frontend bundle:** measure, load pages lazily, split large libraries into cacheable files, keep zod out of the browser if it is large                                 | One 676 kB file; every build warns above 500 kB                        |                                                   |
+| 5   | **Smaller frontend bundle:** measure, load pages lazily, split large libraries into cacheable files, keep zod out of the browser if it is large                                 | One 676 kB file; every build warns above 500 kB                        | ✅ This PR                                        |
 
 Review point 4 (stale PLAN) was fixed in PR #19.
 
@@ -149,7 +149,7 @@ Review point 4 (stale PLAN) was fixed in PR #19.
 **Technical debt**
 
 - `@prisma/adapter-pg` triggers a harmless `pg` deprecation warning; keep `pg` on 8.x until Prisma updates the adapter.
-- The frontend is one ~200 kB (gzip) bundle (→ improvement 5).
+- The frontend loads Mantine's full stylesheet (253 kB, 37 kB compressed); importing only the styles of the components we use would shrink it. The JavaScript was split and trimmed in improvement 5.
 - `npm audit` reports an advisory in `effect`, used only by the Prisma CLI; fixed by a Prisma update.
 
 **Decided**

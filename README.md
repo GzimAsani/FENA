@@ -203,12 +203,12 @@ npm run e2e         # browser tests; first time: npx -w e2e playwright install c
 
 The tests focus on where an orders system loses money or trust: prices, concurrency, retries and failures.
 
-- **Unit** (no I/O): pricing and VAT for both countries, coupons, rounding; money arithmetic; webhook signatures; the confirmation email; the cart rules and order page states in the web app.
+- **Unit** (no I/O): pricing and VAT for both countries, coupons, rounding; money arithmetic; webhook signatures; the confirmation email; the cart rules, order page states and email check in the web app (including that it never refuses an email the server accepts).
 - **Integration** against real PostgreSQL and Redis: cancelling an unpaid order (also racing a payment and the expiry job), reconciliation of results that never arrived, retention; two customers buying the last item, the same coupon in two orders, idempotent retries, payment vs expiry races, duplicate and forged webhooks, late payments, email retries and final failure, refunds, backorders.
 - **In a real browser** (Playwright): the README tour against the real API, worker, database, queues and Mailpit: identify, VAT-inclusive prices, a category coupon, a backorder, a declined then approved payment, exactly one confirmation email, a refund and the order history; an unpaid order expiring, and one cancelled, each releasing its stock and coupon; the same shop on a phone. It runs on its own database and ports, with production settings.
 - **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
 
-**Server: 157 tests. Web: 18 tests. Browser: 5 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
+**Server: 157 tests. Web: 21 tests. Browser: 5 tests.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Production readiness
 

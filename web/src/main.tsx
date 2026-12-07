@@ -7,8 +7,6 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import { queryClient } from './api/queries';
 import { AppLayout } from './components/AppLayout';
 import { IdentifyPage } from './pages/IdentifyPage';
-import { OrderPage } from './pages/OrderPage';
-import { OrdersPage } from './pages/OrdersPage';
 import { ShopPage } from './pages/ShopPage';
 import { SessionProvider } from './session/session';
 
@@ -24,8 +22,15 @@ const router = createBrowserRouter([
     element: <AppLayout />,
     children: [
       { path: '/shop', element: <ShopPage /> },
-      { path: '/orders', element: <OrdersPage /> },
-      { path: '/orders/:orderId', element: <OrderPage /> },
+      // Order pages load on first visit, so the shop does not wait for them.
+      {
+        path: '/orders',
+        lazy: async () => ({ Component: (await import('./pages/OrdersPage')).OrdersPage }),
+      },
+      {
+        path: '/orders/:orderId',
+        lazy: async () => ({ Component: (await import('./pages/OrderPage')).OrderPage }),
+      },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

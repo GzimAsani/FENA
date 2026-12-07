@@ -14,10 +14,10 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router';
-import { Email } from '@fena/shared';
 import { ApiError } from '../api/client';
 import { identify } from '../api/queries';
 import { demoCustomers } from '../demo';
+import { normaliseEmail } from '../lib/email';
 import { useSession } from '../session/session';
 
 export function IdentifyPage() {
@@ -37,14 +37,14 @@ export function IdentifyPage() {
   if (signedInEmail) return <Navigate to="/shop" replace />;
 
   const submit = (value: string) => {
-    // The same email rule as the server (trimmed, lower-cased, valid format).
-    const parsed = Email.safeParse(value);
-    if (!parsed.success) {
+    // A quick check for typos; the server validates it properly (lib/email.ts).
+    const email = normaliseEmail(value);
+    if (!email) {
       setFormatError('Enter a valid email address');
       return;
     }
     setFormatError(null);
-    identifyMutation.mutate(parsed.data);
+    identifyMutation.mutate(email);
   };
 
   const onSubmit = (event: FormEvent) => {
