@@ -65,16 +65,19 @@ export async function pay(page: Page, outcome: 'Card approved' | 'Card declined'
 }
 
 /**
- * Moves an order's payment deadline into the past, instead of waiting 10 minutes. Everything after
- * that (the expiry job, releasing stock and coupon, the page update) runs for real.
+ * Brings an order's payment deadline to a few seconds from now, instead of waiting 10 minutes.
+ * Call it before opening the order page, so the page knows the deadline, as it would for a real
+ * order. Everything after that (the page waking at the deadline, the expiry job, releasing stock
+ * and coupon) runs for real.
  */
-export async function moveDeadlineToPast(orderId: string) {
+export async function moveDeadlineToSoon(orderId: string, seconds = 3) {
   const db = new pg.Client({ connectionString: E2E.databaseUrl });
   await db.connect();
   try {
-    await db.query(`UPDATE "Order" SET "expiresAt" = now() - interval '1 second' WHERE id = $1`, [
-      orderId,
-    ]);
+    await db.query(
+      `UPDATE "Order" SET "expiresAt" = now() + make_interval(secs => $2) WHERE id = $1`,
+      [orderId, seconds],
+    );
   } finally {
     await db.end();
   }

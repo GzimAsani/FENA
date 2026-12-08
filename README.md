@@ -198,7 +198,7 @@ Every business rule the brief left open (coupons, stock reservation, expiry, lat
 - **No authentication or authorisation.** The email identifies the customer, as the brief allows ([assumption #1](docs/ASSUMPTIONS.md)). So every order endpoint trusts the caller: anyone can list a customer's orders by customer id (the seed ids are sequential, e.g. `cus_001`), and anyone who knows an order id can pay or **refund** it. This is [pre-production blocker #1](#blockers-before-any-real-customer-in-order), with its design. Bull Board is switched off in production by default (`QUEUE_DASHBOARD_ENABLED`).
 - **Refunds are all or nothing.** Refunding only some items, or cancelling only the backordered units of a paid order, is not possible (partial refunds are out of scope in the brief).
 - **The mock provider's refunds always succeed**; a failed refund is not handled.
-- **Statuses update by polling** (every 1–5 seconds on the order page), and the expiry job runs every 15 seconds, so an expired order can show "awaiting payment" for a few seconds; payment is refused at the deadline regardless.
+- **Statuses update by polling, only while something can change:** every second while a payment, refund or email is in progress; for an unpaid order, at its deadline and at least once a minute (about 10 requests in 10 minutes); never once the order is final. So a payment made on another device can take up to a minute to show. The polled reads are logged only on warnings and errors. Push updates are designed in the [plan](docs/PLAN.md).
 - **`npm audit`** reports a ReDoS advisory in `effect`, used only by the Prisma command-line tool (migrations, client generation), not at runtime. Prisma pins that exact version, so it is fixed by a Prisma update, not an override.
 
 ## Tests
@@ -215,7 +215,7 @@ The tests focus on where an orders system loses money or trust: prices, concurre
 - **In a real browser** (Playwright): the README tour against the real API, worker, database, queues and Mailpit: identify, VAT-inclusive prices, a category coupon, a backorder, a declined then approved payment, exactly one confirmation email, a refund and the order history; an unpaid order expiring, and one cancelled, each releasing its stock and coupon; the same shop on a phone. It runs on its own database and ports, with production settings. The repeatable scenarios also run in **Firefox** and, in CI, in **Safari's engine on an iPhone profile** (it needs system libraries CI installs; locally opt in with `E2E_WEBKIT=1`).
 - **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
 
-**Server: 157 tests. Web: 21 tests. Browser: 5 scenarios, 11 runs across three browsers.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
+**Server: 158 tests. Web: 27 tests. Browser: 5 scenarios, 11 runs across three browsers.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Production readiness
 

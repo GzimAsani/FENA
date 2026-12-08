@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Order, PaymentAttempt } from '@fena/shared';
-import { formatCountdown, paymentView, pollInterval, secondsLeft } from './order-state';
+import {
+  formatCountdown,
+  listPollInterval,
+  paymentView,
+  pollInterval,
+  secondsLeft,
+} from './order-state';
 
 const now = new Date('2026-12-08T10:05:00Z');
 
@@ -78,9 +84,11 @@ describe('countdown', () => {
   });
 });
 
+const at = (time: string) => new Date(`2026-12-08T${time}Z`);
+
 describe('pollInterval', () => {
   it('asks every second while the provider or the email worker is busy', () => {
-    expect(pollInterval(order({ paymentAttempts: [attempt('processing')] }))).toBe(1000);
+    expect(pollInterval(order({ paymentAttempts: [attempt('processing')] }), now)).toBe(1000);
     expect(
       pollInterval(
         order({
@@ -89,20 +97,73 @@ describe('pollInterval', () => {
             { type: 'order_confirmation', status: 'pending', attempts: 0, sentAt: null },
           ],
         }),
+        now,
       ),
     ).toBe(1000);
   });
 
-  it('checks every 5 seconds while unpaid, and stops when nothing can change', () => {
-    expect(pollInterval(order())).toBe(5000);
-    expect(pollInterval(order({ paymentStatus: 'expired' }))).toBe(false);
-    expect(pollInterval(order({ paymentStatus: 'refunded' }))).toBe(false);
-    expect(pollInterval(order({ paymentStatus: 'cancelled' }))).toBe(false);
+  it('sleeps until the deadline while unpaid, but never more than a minute', () => {
+    // Deadline 10:10:00. Five minutes left: wait the one-minute maximum.
+    expect(pollInterval(order(), now)).toBe(60_000);
+    // 20 seconds left: wake exactly at the deadline.
+    expect(pollInterval(order(), at('10:09:40'))).toBe(20_000);
+    // Never a burst of requests just before the deadline.
+    expect(pollInterval(order(), at('10:09:59.990'))).toBe(1000);
+  });
+
+  it('checks every 5 seconds after the deadline, until the expiry job has run', () => {
+    expect(pollInterval(order(), at('10:10:00'))).toBe(5000);
+    expect(pollInterval(order(), at('10:10:12'))).toBe(5000);
+  });
+
+  it('asks about 10 times while an order waits the full 10 minutes, not 120', () => {
+    let time = new Date('2026-12-08T10:00:00Z').getTime();
+    let requests = 0;
+    while (time < new Date('2026-12-08T10:10:00Z').getTime()) {
+      time += pollInterval(order(), new Date(time)) as number;
+      requests += 1;
+    }
+    expect(requests).toBe(10);
+  });
+
+  it('stops when nothing can change', () => {
+    expect(pollInterval(order({ paymentStatus: 'expired' }), now)).toBe(false);
+    expect(pollInterval(order({ paymentStatus: 'refunded' }), now)).toBe(false);
+    expect(pollInterval(order({ paymentStatus: 'cancelled' }), now)).toBe(false);
+    expect(pollInterval(order({ paymentStatus: 'paid' }), now)).toBe(false);
   });
 
   it('stops for an expired order even if a payment attempt never got an answer', () => {
     expect(
-      pollInterval(order({ paymentStatus: 'expired', paymentAttempts: [attempt('processing')] })),
+      pollInterval(
+        order({ paymentStatus: 'expired', paymentAttempts: [attempt('processing')] }),
+        now,
+      ),
     ).toBe(false);
+  });
+});
+
+describe('listPollInterval', () => {
+  const summary = (paymentStatus: Order['paymentStatus'], expiresAt = '2026-12-08T10:10:00Z') => ({
+    paymentStatus,
+    expiresAt,
+  });
+
+  it('wakes for the earliest unpaid deadline', () => {
+    const orders = [
+      summary('paid'),
+      summary('pending', '2026-12-08T10:10:00Z'),
+      summary('pending', '2026-12-08T10:05:30Z'),
+    ];
+    expect(listPollInterval(orders, now)).toBe(30_000);
+  });
+
+  it('checks every 5 seconds while a refund is settling', () => {
+    expect(listPollInterval([summary('pending'), summary('refund_pending')], now)).toBe(5000);
+  });
+
+  it('stops when no order can change', () => {
+    expect(listPollInterval([summary('paid'), summary('expired')], now)).toBe(false);
+    expect(listPollInterval([], now)).toBe(false);
   });
 });
