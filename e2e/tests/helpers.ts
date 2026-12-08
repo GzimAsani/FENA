@@ -22,15 +22,36 @@ export async function addToCart(page: Page, product: string, quantity = 1) {
   }
 }
 
+/**
+ * On a phone the cart is in a drawer behind the "View cart" bar; open it the way a customer would.
+ * On a wide screen the cart is always on the page, and this does nothing.
+ */
+export async function openCart(page: Page) {
+  const drawer = page.getByRole('dialog').filter({ hasText: 'Your cart' });
+  if (await drawer.isVisible()) return;
+  const viewCart = page.getByRole('button', { name: /^View cart/ });
+  if (await viewCart.isVisible()) {
+    await viewCart.click();
+    await expect(drawer).toBeVisible();
+  }
+}
+
+/** The coupon field the customer can see (on a phone, the wide-screen cart is hidden but present). */
+export const couponField = (page: Page) =>
+  page.getByLabel('Coupon').filter({ visible: true }).first();
+
 export async function chooseCoupon(page: Page, code: string) {
-  await page.getByLabel('Coupon').first().click();
+  await openCart(page);
+  await couponField(page).click();
   await page.getByRole('option', { name: new RegExp(`^${code}`) }).click();
 }
 
-export const cart = (page: Page) => page.locator('.mantine-Paper-root', { hasText: 'Your cart' });
+export const cart = (page: Page) =>
+  page.locator('.mantine-Paper-root', { hasText: 'Your cart' }).filter({ visible: true });
 
 /** Places the order once the server's quote is up to date; returns the new order's id. */
 export async function placeOrder(page: Page): Promise<string> {
+  await openCart(page);
   const button = page.getByRole('button', { name: /Place order ·/ });
   await expect(button).toBeEnabled();
   await button.click();

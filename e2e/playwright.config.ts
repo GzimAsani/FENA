@@ -17,7 +17,23 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // Everything, including the full tour (it uses one-time state: a coupon, the desk stock).
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // The repeatable tests in other engines: they restore what they use, or use plenty of stock.
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testIgnore: /tour\.spec/ },
+    // Safari's engine on an iPhone profile. Needs system libraries that CI installs
+    // (playwright install --with-deps); locally opt in with E2E_WEBKIT=1.
+    ...(process.env['CI'] || process.env['E2E_WEBKIT']
+      ? [
+          {
+            name: 'iphone-safari',
+            use: { ...devices['iPhone 14'] },
+            testMatch: [/phone\.spec/, /expiry\.spec/],
+          },
+        ]
+      : []),
+  ],
   webServer: [
     {
       name: 'api',

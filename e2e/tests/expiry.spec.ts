@@ -4,8 +4,10 @@ import { expect, test } from '@playwright/test';
 import {
   addToCart,
   chooseCoupon,
+  couponField,
   identifyAs,
   moveDeadlineToPast,
+  openCart,
   placeOrder,
   productCard,
 } from './helpers.js';
@@ -30,7 +32,8 @@ test('an unpaid order expires and releases its stock and coupon', async ({ page 
   await page.getByRole('link', { name: 'Shop', exact: true }).click();
   await expect(productCard(page, 'Scented Candle')).toContainText('In stock (40)');
   await addToCart(page, 'Ceramic Mug');
-  await page.getByLabel('Coupon').first().click();
+  await openCart(page);
+  await couponField(page).click();
   await expect(page.getByRole('option', { name: /^LOYAL50/ })).toBeEnabled();
 });
 

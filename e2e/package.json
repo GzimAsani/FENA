@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test:e2e": "tsx scripts/reset-db.ts && playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "screenshots": "tsx scripts/reset-db.ts && playwright test -c playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

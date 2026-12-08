@@ -161,7 +161,9 @@ export function CartPanel({ products }: { products: Product[] }) {
           clearable
           disabled={customer.coupons.length === 0}
           error={couponError}
-          comboboxProps={{ withinPortal: true }}
+          // Inside the cart, not a page-level layer: on phones the cart is in a drawer, and a list
+          // opened outside it would sit behind the drawer, out of reach.
+          comboboxProps={{ withinPortal: false }}
         />
 
         {quoteError && !couponError && (
