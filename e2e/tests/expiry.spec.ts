@@ -6,7 +6,7 @@ import {
   chooseCoupon,
   couponField,
   identifyAs,
-  moveDeadlineToPast,
+  moveDeadlineToSoon,
   openCart,
   placeOrder,
   productCard,
@@ -24,9 +24,10 @@ test('an unpaid order expires and releases its stock and coupon', async ({ page 
   await page.getByRole('link', { name: 'Shop', exact: true }).click();
   await expect(productCard(page, 'Scented Candle')).toContainText('In stock (37)');
 
+  await moveDeadlineToSoon(orderId); // instead of waiting 10 minutes
   await page.goto(`/orders/${orderId}`);
-  await moveDeadlineToPast(orderId); // instead of waiting 10 minutes
-  // The worker's expiry job cancels it; the open page notices on its own.
+  await expect(page.getByRole('button', { name: /^Pay / })).toBeVisible(); // still payable
+  // The page sleeps until the deadline, then sees the worker's expiry job cancel the order.
   await expect(page.getByText('Order expired', { exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Shop', exact: true }).click();

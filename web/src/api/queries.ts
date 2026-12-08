@@ -19,7 +19,7 @@ import type {
   QuoteResponse,
   SimulatedOutcome,
 } from '@fena/shared';
-import { pollInterval } from '../lib/order-state';
+import { listPollInterval, pollInterval } from '../lib/order-state';
 import { api, ApiError } from './client';
 
 export const queryClient = new QueryClient({
@@ -101,7 +101,8 @@ export function useOrder(orderId: string) {
   return useQuery({
     queryKey: keys.order(orderId),
     queryFn: () => api<Order>(`/orders/${orderId}`),
-    refetchInterval: (query) => (query.state.data ? pollInterval(query.state.data) : false),
+    refetchInterval: (query) =>
+      query.state.data ? pollInterval(query.state.data, new Date()) : false,
   });
 }
 
@@ -110,13 +111,9 @@ export function useCustomerOrders(customerId: string) {
     queryKey: keys.customerOrders(customerId),
     queryFn: () => api<OrderListResponse>(`/customers/${customerId}/orders`),
     select: (data) => data.orders,
-    // Unpaid orders can expire while the list is open.
+    // Unpaid orders can expire and refunds settle while the list is open.
     refetchInterval: (query) =>
-      query.state.data?.orders.some(
-        (o) => o.paymentStatus === 'pending' || o.paymentStatus === 'refund_pending',
-      )
-        ? 5000
-        : false,
+      query.state.data ? listPollInterval(query.state.data.orders, new Date()) : false,
   });
 }
 

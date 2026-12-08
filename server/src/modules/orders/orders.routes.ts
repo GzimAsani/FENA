@@ -94,9 +94,12 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  // The two reads the web app polls while an order is in progress: logged only on warnings and
+  // errors, so the logs show what changed (orders, payments, refunds, webhooks), not every refresh.
   app.get(
     '/orders/:orderId',
     {
+      logLevel: 'warn',
       schema: {
         tags: ['orders'],
         summary: 'Order details, statuses and timeline',
@@ -111,6 +114,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/customers/:customerId/orders',
     {
+      logLevel: 'warn',
       schema: {
         tags: ['orders'],
         summary: "A customer's orders, newest first",
