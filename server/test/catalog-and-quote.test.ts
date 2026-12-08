@@ -1,7 +1,7 @@
 // Integration tests: real HTTP requests (via app.inject) through validation, services and Postgres.
 // Data comes from prisma/seed-data; the comments name the seed edge case each test relies on.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Product } from '@fena/shared';
+import { MAX_PRODUCTS_PER_ORDER, MAX_QUANTITY_PER_PRODUCT, type Product } from '@fena/shared';
 import { buildApp, type App } from '../src/app.js';
 import { prisma } from '../src/db.js';
 import { createTestApp, errorCode, postJson, resetData } from './helpers.js';
@@ -175,6 +175,7 @@ describe('POST /orders/quote: pricing', () => {
 });
 
 describe('POST /orders/quote: business rule violations', () => {
+  const halfLimitPlusOne = Math.floor(MAX_QUANTITY_PER_PRODUCT / 2) + 1;
   const cases: Array<[string, unknown, string]> = [
     [
       'unknown customer',
@@ -205,9 +206,10 @@ describe('POST /orders/quote: business rule violations', () => {
       'merged quantity above the limit',
       {
         email: 'alice@example.com',
+        // Each line is within the limit; merged ("Mug × 2 lines") they are over it.
         items: [
-          { productId: 'prd_008', quantity: 60 },
-          { productId: 'prd_008', quantity: 60 },
+          { productId: 'prd_008', quantity: halfLimitPlusOne },
+          { productId: 'prd_008', quantity: halfLimitPlusOne },
         ],
       },
       'QUANTITY_LIMIT_EXCEEDED',
@@ -245,6 +247,33 @@ describe('POST /orders/quote: business rule violations', () => {
     const res = await quote(body);
     expect(res.statusCode).toBe(422);
     expect(errorCode(res)).toBe(code);
+  });
+
+  // The limits come from @fena/shared/limits, so these tests follow when a limit changes.
+  it('accepts the maximum quantity of one product and rejects one more with 400', async () => {
+    const desk = (quantity: number) =>
+      quote({ email: 'alice@example.com', items: [{ productId: 'prd_010', quantity }] }); // backorder allowed
+    expect((await desk(MAX_QUANTITY_PER_PRODUCT)).statusCode).toBe(200);
+    const res = await desk(MAX_QUANTITY_PER_PRODUCT + 1);
+    expect(res.statusCode).toBe(400);
+    expect(errorCode(res)).toBe('VALIDATION_ERROR');
+  });
+
+  it('accepts the maximum number of products in one request and rejects one more with 400', async () => {
+    const items = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({ productId: `prd_x${i}`, quantity: 1 }));
+    // At the limit the request is valid, so it reaches the product lookup (these ids don't exist).
+    const atLimit = await quote({
+      email: 'alice@example.com',
+      items: items(MAX_PRODUCTS_PER_ORDER),
+    });
+    expect(errorCode(atLimit)).toBe('PRODUCT_NOT_FOUND');
+    const overLimit = await quote({
+      email: 'alice@example.com',
+      items: items(MAX_PRODUCTS_PER_ORDER + 1),
+    });
+    expect(overLimit.statusCode).toBe(400);
+    expect(errorCode(overLimit)).toBe('VALIDATION_ERROR');
   });
 
   it('rejects an empty cart and a fractional quantity with 400', async () => {

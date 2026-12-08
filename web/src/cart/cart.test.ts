@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Product } from '@fena/shared';
+import { MAX_QUANTITY_PER_PRODUCT } from '@fena/shared/limits';
 import {
   cartReducer,
   emptyCart,
@@ -24,16 +25,21 @@ const product = (over: Partial<Product>): Product => ({
 });
 
 describe('maxOrderable', () => {
-  it('is the stock for normal products', () => {
+  it('is the stock for normal products, up to the per-order limit', () => {
     expect(maxOrderable(product({ inStock: 2 }))).toBe(2);
     expect(maxOrderable(product({ inStock: 0, availability: 'out_of_stock' }))).toBe(0);
+    expect(maxOrderable(product({ inStock: MAX_QUANTITY_PER_PRODUCT + 50 }))).toBe(
+      MAX_QUANTITY_PER_PRODUCT,
+    );
   });
 
   it('is the per-order limit when the shop sells on backorder', () => {
-    expect(maxOrderable(product({ inStock: 2, backorderAllowed: true }))).toBe(99);
+    expect(maxOrderable(product({ inStock: 2, backorderAllowed: true }))).toBe(
+      MAX_QUANTITY_PER_PRODUCT,
+    );
     expect(
       maxOrderable(product({ inStock: 0, backorderAllowed: true, availability: 'backorder' })),
-    ).toBe(99);
+    ).toBe(MAX_QUANTITY_PER_PRODUCT);
   });
 
   it('is 0 when the product has no price in the customer currency', () => {
