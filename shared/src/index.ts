@@ -1,7 +1,7 @@
 // API contract shared by server and web: one zod schema gives runtime validation (server),
 // TypeScript types (both sides) and the OpenAPI docs (/docs).
 import { z } from 'zod';
-import { MAX_QUANTITY_PER_PRODUCT } from './limits.js';
+import { MAX_PRODUCTS_PER_ORDER, MAX_QUANTITY_PER_PRODUCT } from './limits.js';
 
 // ------------------------------------------------------------------ enums
 
@@ -52,7 +52,7 @@ export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
 // Plain modules without zod: the web app imports them directly (@fena/shared/format, /limits).
 export { formatMoney, formatVatRate } from './format.js';
-export { MAX_QUANTITY_PER_PRODUCT } from './limits.js';
+export { MAX_PRODUCTS_PER_ORDER, MAX_QUANTITY_PER_PRODUCT } from './limits.js';
 
 // ------------------------------------------------------------------ customers
 
@@ -138,7 +138,7 @@ export const CartItem = z.object({
 
 export const QuoteRequest = z.object({
   email: Email,
-  items: z.array(CartItem).min(1).max(50),
+  items: z.array(CartItem).min(1).max(MAX_PRODUCTS_PER_ORDER),
   couponCode: CouponCode.optional(),
 });
 export type QuoteRequest = z.infer<typeof QuoteRequest>;
