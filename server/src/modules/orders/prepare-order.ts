@@ -65,7 +65,11 @@ export async function prepareOrder(db: DbClient, input: PrepareOrderInput) {
 
     const available = Math.max(product.inStock, 0);
     if (quantity > available && !product.allowSellingWhenOutOfStock) {
-      throw unprocessable('INSUFFICIENT_STOCK', `Only ${available} × ${product.name} in stock`, {
+      const message =
+        available === 0
+          ? `${product.name} is out of stock`
+          : `Only ${available} × ${product.name} in stock`;
+      throw unprocessable('INSUFFICIENT_STOCK', message, {
         productId,
         requested: quantity,
         available,
