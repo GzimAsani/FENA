@@ -215,7 +215,7 @@ The tests focus on where an orders system loses money or trust: prices, concurre
 - **In a real browser** (Playwright): the README tour against the real API, worker, database, queues and Mailpit: identify, VAT-inclusive prices, a category coupon, a backorder, a declined then approved payment, exactly one confirmation email, a refund and the order history; an unpaid order expiring, and one cancelled, each releasing its stock and coupon; the same shop on a phone. It runs on its own database and ports, with production settings. The repeatable scenarios also run in **Firefox** and, in CI, in **Safari's engine on an iPhone profile** (it needs system libraries CI installs; locally opt in with `E2E_WEBKIT=1`).
 - **End to end through the worker**: API → outbox → queue → mock provider → signed webhook over HTTP → paid; and a real email over SMTP into Mailpit.
 
-**Server: 160 tests. Web: 27 tests. Browser: 5 scenarios, 11 runs across three browsers.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
+**Server: 163 tests. Web: 27 tests. Browser: 5 scenarios, 11 runs across three browsers.** The important tests were mutation-checked: each protection was removed on purpose to confirm its test fails ([AI log 6](docs/AI_LOG.md#6-proving-the-tests-can-fail-mutation-checks)). **CI** runs formatting, lint, type checks, the web build, all tests and the browser tests on every pull request ([workflow](.github/workflows/ci.yml)).
 
 ## Production readiness
 

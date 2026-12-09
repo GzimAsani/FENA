@@ -1,4 +1,5 @@
 // Outbox relay: moves unpublished outbox rows into BullMQ queues. Runs in the worker process.
+import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import type { prisma as PrismaClientInstance } from '../db.js';
 import type { Queues } from '../queue/queues.js';
@@ -6,7 +7,10 @@ import { OUTBOX_ROUTES } from './outbox.js';
 
 type Db = typeof PrismaClientInstance;
 
-/** After this many failed attempts an event is left for a human (it shows in monitoring). */
+/**
+ * After this many failed attempts an event is left for a human (it shows in monitoring). Only
+ * failures while Redis works count: a Redis outage is retried for as long as it lasts.
+ */
 export const MAX_RELAY_ATTEMPTS = 20;
 
 /**
@@ -21,6 +25,19 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<
     timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Tells "Redis is down" (nobody's fault) apart from "Redis refused this event" (the event's): if
+ * Redis can answer a simple question, it is up.
+ */
+async function redisAnswers(queue: Queue, timeoutMs: number): Promise<boolean> {
+  try {
+    await withTimeout(queue.count(), timeoutMs, 'Asking Redis');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 interface OutboxRow {
@@ -48,6 +65,7 @@ export async function relayOutboxBatch(
   db: Db,
   queues: Queues,
   batchSize = 50,
+  redisTimeoutMs = QUEUE_ADD_TIMEOUT_MS,
 ): Promise<RelayResult> {
   return db.$transaction(
     async (tx) => {
@@ -78,18 +96,30 @@ export async function relayOutboxBatch(
           await recordFailure(row.id, `No queue route for outbox event type "${row.type}"`);
           continue;
         }
+        const queue = queues[route.queue];
         try {
           // If this times out but the add still lands in Redis later, the next run adds the
           // same job id again and BullMQ ignores the duplicate.
           await withTimeout(
-            queues[route.queue].add(route.jobName, row.payload, { jobId: row.id }),
-            QUEUE_ADD_TIMEOUT_MS,
+            queue.add(route.jobName, row.payload, { jobId: row.id }),
+            redisTimeoutMs,
             'Adding job to Redis',
           );
           published.push(row.id);
         } catch (err) {
-          // Redis is most likely unavailable: the rest of the batch would fail the same way.
-          await recordFailure(row.id, err);
+          if (await redisAnswers(queue, redisTimeoutMs)) {
+            // Redis works, so the problem is this event: count it, and carry on with the others.
+            await recordFailure(row.id, err);
+            continue;
+          }
+          // Redis is down. That is not this event's fault, so it does not count towards the
+          // attempt limit: an outage of any length must not set events aside. The rest of the
+          // batch would fail the same way, so stop until the next run.
+          failed++;
+          await tx.outboxEvent.update({
+            where: { id: row.id },
+            data: { lastError: String(err).slice(0, 1000) },
+          });
           break;
         }
       }

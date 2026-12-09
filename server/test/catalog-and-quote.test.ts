@@ -249,6 +249,19 @@ describe('POST /orders/quote: business rule violations', () => {
     expect(errorCode(res)).toBe(code);
   });
 
+  it('says how many are left, or that the product is out of stock', async () => {
+    const someLeft = await quote({
+      email: 'alice@example.com',
+      items: [{ productId: 'prd_003', quantity: 2 }], // bookshelf: 1 left
+    });
+    const noneLeft = await quote({
+      email: 'alice@example.com',
+      items: [{ productId: 'prd_005', quantity: 1 }], // monitor: sold out
+    });
+    expect(someLeft.json().error.message).toBe('Only 1 × Walnut Bookshelf in stock');
+    expect(noneLeft.json().error.message).toBe('27" 4K Monitor is out of stock');
+  });
+
   // The limits come from @fena/shared/limits, so these tests follow when a limit changes.
   it('accepts the maximum quantity of one product and rejects one more with 400', async () => {
     const desk = (quantity: number) =>
