@@ -1,0 +1,19 @@
+{
+  "name": "@fena/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:e2e": "tsx scripts/reset-db.ts && playwright test",
+    "typecheck": "tsc --noEmit",
+    "screenshots": "tsx scripts/reset-db.ts && playwright test -c playwright.screenshots.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "ioredis": "^6.1.1",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15"
+  }
+}

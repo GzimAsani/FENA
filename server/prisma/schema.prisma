@@ -1,6 +1,6 @@
 // Orders module schema.
 // Customers, coupons and products mirror the existing structures from the brief. Changes to them:
-//   - coupons are normalised into their own table and gain a `status` (single-use, see docs/ASSUMPTIONS.md #15)
+//   - coupons are normalised into their own table and gain a `status` (single-use, see docs/ASSUMPTIONS.md #16)
 //   - PriceList is flattened into two nullable columns
 // Money is always integer minor units. Percentages and VAT rates are integers (VAT in basis points).
 
@@ -45,6 +45,7 @@ enum PaymentStatus {
   pending
   paid
   expired
+  cancelled // by the customer, before paying
   refund_pending
   refunded
 }
@@ -114,42 +115,43 @@ model Product {
 // ---------------------------------------------------------------- orders module
 
 model Order {
-  id                       String           @id @default(uuid())
-  number                   Int              @unique @default(autoincrement()) // human-friendly reference
-  customerId               String
-  customer                 Customer         @relation(fields: [customerId], references: [id])
-  customerEmail            String // snapshot for the confirmation email
-  status                   OrderStatus      @default(awaiting_payment)
-  paymentStatus            PaymentStatus    @default(pending)
+  id            String        @id @default(uuid())
+  number        Int           @unique @default(autoincrement()) // human-friendly reference
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  customerEmail String // snapshot for the confirmation email
+  status        OrderStatus   @default(awaiting_payment)
+  paymentStatus PaymentStatus @default(pending)
 
   // Snapshots taken at creation: later changes to customer, coupon or VAT config do not alter the order.
-  currency                 Currency
-  deliveryCountry          Country
-  vatRateBps               Int
-  couponId                 String?
-  coupon                   DiscountCoupon?  @relation(fields: [couponId], references: [id])
-  couponCode               String?
-  couponPercentage         Int?
-  couponCategory           ProductCategory?
+  currency         Currency
+  deliveryCountry  Country
+  vatRateBps       Int
+  couponId         String?
+  coupon           DiscountCoupon?  @relation(fields: [couponId], references: [id])
+  couponCode       String?
+  couponPercentage Int?
+  couponCategory   ProductCategory?
 
-  subtotalMinor            Int // sum of line net amounts, before discount
-  discountMinor            Int
-  vatMinor                 Int
-  totalMinor               Int
+  subtotalMinor Int // sum of line net amounts, before discount
+  discountMinor Int
+  vatMinor      Int
+  totalMinor    Int
 
-  expiresAt                DateTime
-  paidAt                   DateTime?
-  expiredAt                DateTime?
-  refundRequestedAt        DateTime?
-  refundedAt               DateTime?
-  createdAt                DateTime         @default(now())
-  updatedAt                DateTime         @updatedAt
+  expiresAt         DateTime
+  paidAt            DateTime?
+  expiredAt         DateTime?
+  cancelledAt       DateTime? // by the customer, before paying
+  refundRequestedAt DateTime?
+  refundedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  lines                    OrderLine[]
-  paymentAttempts          PaymentAttempt[]
-  refund                   Refund?
-  notifications            Notification[]
-  events                   OrderEvent[]
+  lines           OrderLine[]
+  paymentAttempts PaymentAttempt[]
+  refund          Refund?
+  notifications   Notification[]
+  events          OrderEvent[]
 
   @@index([paymentStatus, expiresAt]) // expiry sweeper
   @@index([customerId, createdAt])
@@ -175,16 +177,16 @@ model OrderLine {
 }
 
 model PaymentAttempt {
-  id                String               @id @default(uuid())
-  orderId           String
-  order             Order                @relation(fields: [orderId], references: [id])
-  status            PaymentAttemptStatus @default(processing)
-  simulatedOutcome  String // "success" | "failure": what the mock provider should do
-  amountMinor       Int
-  currency          Currency
-  failureReason     String?
-  createdAt         DateTime             @default(now())
-  completedAt       DateTime?
+  id               String               @id @default(uuid())
+  orderId          String
+  order            Order                @relation(fields: [orderId], references: [id])
+  status           PaymentAttemptStatus @default(processing)
+  simulatedOutcome String // "success" | "failure": what the mock provider should do
+  amountMinor      Int
+  currency         Currency
+  failureReason    String?
+  createdAt        DateTime             @default(now())
+  completedAt      DateTime?
 
   @@index([orderId])
 }
@@ -248,15 +250,19 @@ model OutboxEvent {
 }
 
 // Idempotency-Key storage for POST endpoints that create money-related side effects.
+// The row is inserted at the START of the business transaction (response still empty) so that a
+// concurrent duplicate request blocks on the primary key until the first one commits, then replays
+// its stored response. Nobody outside the transaction ever sees the empty response.
 model IdempotencyKey {
   key            String
   scope          String // e.g. "POST /orders"
-  requestHash    String
-  responseStatus Int
-  responseBody   Json
+  requestHash    String // SHA-256 of the request body: same key + different body is rejected
+  responseStatus Int?
+  responseBody   Json?
   createdAt      DateTime @default(now())
 
   @@id([scope, key])
+  @@index([createdAt]) // for deleting old keys
 }
 
 // Inbox for provider webhooks: an event id is processed at most once.
